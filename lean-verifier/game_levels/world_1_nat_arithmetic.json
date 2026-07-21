@@ -1,0 +1,43 @@
+{
+  "world_id": "w1",
+  "title": "自然数算术",
+  "description": "学习自然数的基本运算性质：加法交换律、结合律、零元性质",
+  "difficulty": "beginner",
+  "levels": [
+    {
+      "level": 1,
+      "title": "加法交换律",
+      "description": "证明 ∀ a b : ℕ, a + b = b + a",
+      "template_code": "theorem add_comm (a b : ℕ) : a + b = b + a := by\n  \n  sorry",
+      "expected_theorem": "theorem add_comm (a b : ℕ) : a + b = b + a",
+      "hints": [
+        "使用归纳法 (induction)",
+        "基础情况: zero 时使用 simp",
+        "归纳步骤: 使用 induction hypothesis"
+      ]
+    },
+    {
+      "level": 2,
+      "title": "加法结合律",
+      "description": "证明 ∀ a b c : ℕ, (a + b) + c = a + (b + c)",
+      "template_code": "theorem add_assoc (a b c : ℕ) : (a + b) + c = a + (b + c) := by\n  \n  sorry",
+      "expected_theorem": "theorem add_assoc (a b c : ℕ) : (a + b) + c = a + (b + c)",
+      "hints": [
+        "对 a 使用归纳法",
+        "基础情况: simp",
+        "归纳步骤: simp [ih]"
+      ]
+    },
+    {
+      "level": 3,
+      "title": "零元性质",
+      "description": "证明 ∀ a : ℕ, a + 0 = a",
+      "template_code": "theorem add_zero (a : ℕ) : a + 0 = a := by\n  \n  sorry",
+      "expected_theorem": "theorem add_zero (a : ℕ) : a + 0 = a",
+      "hints": [
+        "对 a 使用归纳法",
+        "simp 在两种情况下都有效"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+name = "MathlibTemplate"
+defaultTargets = ["Main"]
+[[require]]
+name = "mathlib"
+scope = ""
+version = ""

@@ -1,0 +1,131 @@
+version: "3.9"
+
+services:
+  # ============================================================
+  # Nginx 反向代理
+  # ============================================================
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend 
+      - backend
+
+  # ============================================================
+  # 前端 — React + TypeScript (Vite)
+  # ============================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./src:/app/src:ro
+      - ./public:/app/public:ro
+    environment:
+      - VITE_API_BASE_URL=http://localhost/api/v1
+      - VITE_MOCK=true
+    depends_on:
+      - backend
+
+  # ============================================================
+  # 后端 — Python FastAPI
+  # ============================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:pass@postgres:5432/ilearn
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - REDIS_URL=redis://redis:6379
+      - LEAN_API_URL=http://lean:5000
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - JWT_SECRET=${JWT_SECRET:-dev-secret-change-me}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-openai}
+      - LEAN_MOCK=${LEAN_MOCK:-true}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chromadb:
+        condition: service_started
+      redis:
+        condition: service_started
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A app.celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://user:pass@postgres:5432/ilearn
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-openai}
+    depends_on:
+      - postgres
+      - redis
+
+  # ============================================================
+  # PostgreSQL 16 业务数据库
+  # ============================================================
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+      POSTGRES_DB: ilearn
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d ilearn"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ============================================================
+  # ChromaDB 向量存储
+  # ============================================================
+  chromadb:
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+
+  # ============================================================
+  # Redis 缓存 / 消息队列
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # ============================================================
+  # Lean 4 定理验证微服务
+  # ============================================================
+  lean:
+    build:
+      context: ./lean-verifier
+      dockerfile: Dockerfile
+    ports:
+      - "8003:5000"
+    environment:
+      - LEAN_TIMEOUT=30
+
+volumes:
+  pgdata:
+  chroma_data:
+  redis_data:
