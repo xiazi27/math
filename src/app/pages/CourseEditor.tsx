@@ -30,7 +30,7 @@ import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import api from '../services/api';
 import { toast } from 'sonner';
 import type { Course, Chapter, VisualizationComponent } from '../lib/types';
-import { parseDocument, detectFormat } from '../lib/document-parser';
+import { parseMultipleFiles } from '../lib/document-parser';
 
 interface CourseEditorProps {
   courseId?: string; // 如果提供则为编辑模式，否则为创建模式
@@ -111,33 +111,39 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
   const [showVisualizationDialog, setShowVisualizationDialog] = useState(false);
 
-  // ── 导入文档 ──
+  // ── 导入文档（支持多文件批量导入）──
   const fileImportRef = useRef<HTMLInputElement>(null);
 
   const handleImportDocument = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = reader.result as string;
-      const format = detectFormat(file.name);
-      const result = parseDocument(text, format);
+    let loaded = 0;
+    const fileContents: { name: string; content: string }[] = [];
 
-      const imported: Partial<Chapter>[] = result.map((ch, i) => ({
-        id: `imp${Date.now()}_${i}`,
-        title: ch.title,
-        order: chapters.length + i + 1,
-        content: ch.content,
-        estimatedMinutes: Math.max(30, Math.ceil(ch.content.length / 500) * 5),
-        visualizations: [],
-      }));
-
-      setChapters([...chapters, ...imported]);
-      const sectionCount = result.reduce((sum, ch) => sum + ch.sections.length, 0);
-      toast.success(`「${file.name}」导入完成：${result.length} 个章节、${sectionCount} 个段落`);
-    };
-    reader.readAsText(file);
+    for (const file of files) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        fileContents.push({ name: file.name, content: reader.result as string });
+        loaded++;
+        if (loaded === files.length) {
+          // 所有文件读取完毕，统一解析
+          const result = parseMultipleFiles(fileContents);
+          const imported: Partial<Chapter>[] = result.map((ch, i) => ({
+            id: `imp${Date.now()}_${i}`,
+            title: ch.title,
+            order: chapters.length + i + 1,
+            content: ch.content,
+            estimatedMinutes: Math.max(30, Math.ceil(ch.content.length / 500) * 5),
+            visualizations: [],
+          }));
+          setChapters([...chapters, ...imported]);
+          const sectionCount = result.reduce((sum, ch) => sum + ch.sections.length, 0);
+          toast.success(`导入 ${files.length} 个文件 → ${result.length} 个章节、${sectionCount} 个段落`);
+        }
+      };
+      reader.readAsText(file);
+    }
 
     if (fileImportRef.current) fileImportRef.current.value = '';
   };
@@ -382,6 +388,7 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
                       type="file"
                       accept=".md,.qmd,.rmd,.tex,.html,.htm,.txt"
                       className="hidden"
+                      multiple
                       onChange={handleImportDocument}
                     />
                   </div>
