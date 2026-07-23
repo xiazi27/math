@@ -569,10 +569,12 @@ export default function App() {
                   if (courseId === 'new') {
                     const res = await api.post('/courses/', payload);
                     savedCourseId = res.data?.data?.id;
+                    console.log('[save] created course:', savedCourseId, 'chapters:', chapters?.length);
                     if (!savedCourseId) throw new Error('no id returned');
                     toast.success('课程创建成功');
                   } else {
                     await api.put(`/courses/${courseId}`, payload);
+                    console.log('[save] updated course:', courseId, 'chapters:', chapters?.length);
                     toast.success('课程更新成功');
                   }
                   // 保存章节
@@ -583,16 +585,21 @@ export default function App() {
                         title: ch.title || `第${i + 1}章`,
                         sort_order: ch.order || i,
                       };
-                      if (ch.id && courseId !== 'new') {
-                        // 更新已有章节
-                        try { await api.put(`/courses/chapters/${ch.id}`, chPayload); } catch {/* skip */}
-                      } else {
-                        await api.post(`/courses/${savedCourseId}/chapters`, chPayload);
+                      try {
+                        if (ch.id && courseId !== 'new') {
+                          await api.put(`/courses/chapters/${ch.id}`, chPayload);
+                        } else {
+                          const chRes = await api.post(`/courses/${savedCourseId}/chapters`, chPayload);
+                          console.log('[save] chapter saved:', chRes.data?.data?.id);
+                        }
+                      } catch (chErr: any) {
+                        console.error('[save] chapter failed:', chPayload.title, chErr?.response?.data || chErr);
                       }
                     }
                   }
-                } catch {
-                  toast.error(t('common.error'));
+                } catch (err: any) {
+                  console.error('[save] error:', err?.response?.data || err);
+                  toast.error(err?.response?.data?.message || t('common.error'));
                 }
                 await loadApiCourses();
                 navigate('/courses');
