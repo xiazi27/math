@@ -195,19 +195,10 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
 
   const formatDate = (d: string | null) => {
     if (!d) return '-';
-    try {
-      // 截断到秒级，去掉微秒部分以确保跨浏览器兼容
-      const clean = d.replace(/\.\d+/, '');
-      const date = new Date(clean);
-      if (isNaN(date.getTime())) return d.slice(0, 16).replace('T', ' ');
-      return date.toLocaleDateString('zh-CN', {
-        year: 'numeric', month: '2-digit', day: '2-digit',
-      }) + ' ' + date.toLocaleTimeString('zh-CN', {
-        hour: '2-digit', minute: '2-digit',
-      });
-    } catch {
-      return d.slice(0, 16).replace('T', ' ');
-    }
+    // 直接从 ISO 字符串截取: "2026-07-23T06:46:56.918855" → "2026-07-23 06:46"
+    const match = d.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    if (match) return `${match[1]} ${match[2]}`;
+    return d.slice(0, 16);
   };
 
   return (
