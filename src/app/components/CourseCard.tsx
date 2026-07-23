@@ -1,12 +1,12 @@
 // 课程卡片组件
 
+import { useState } from 'react';
 import { BookOpen, Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Progress } from './ui/progress';
 import { Badge } from './ui/badge';
-import { ImageWithFallback } from './figma/ImageWithFallback';
 import type { Course } from '../lib/types';
 
 interface CourseCardProps {
@@ -18,16 +18,18 @@ interface CourseCardProps {
 
 export function CourseCard({ course, progress, onView, onContinue }: CourseCardProps) {
   const { t } = useTranslation();
+  const [imgError, setImgError] = useState(false);
 
   return (
     <Card className="group overflow-hidden hover:shadow-lg transition-all duration-300 flex flex-col">
       {/* 封面图 */}
       <div className="relative h-40 bg-gradient-to-br from-primary/10 via-primary/5 to-accent/10 overflow-hidden">
-        {course.thumbnail ? (
-          <ImageWithFallback
+        {course.thumbnail && !imgError ? (
+          <img
             src={course.thumbnail}
             alt={course.title}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            onError={() => setImgError(true)}
           />
         ) : (
           <div className="w-full h-full flex items-center justify-center">
