@@ -5,12 +5,13 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Users, BookOpen, Database, RefreshCw, Trash2, Eye,
-  Search, Shield, BarChart3, UserCog,
+  Search, Shield, BarChart3, UserCog, Edit, BookOpenCheck, Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   fetchUsers, fetchUserDetail, changeUserRole, deleteUser, fetchStats,
-  type AdminUser,
+  fetchAdminCourses, deleteCourse, updateCourseStatus,
+  type AdminUser, type AdminCourse,
 } from '../services/adminService';
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
@@ -37,9 +38,10 @@ interface AdminProps {
   courses: Course[];
   indexStatus: IndexStatus[];
   onRefreshIndex: (type: 'notes' | 'lectures') => void;
+  onNavigate: (route: string) => void;
 }
 
-export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, onRefreshIndex }: AdminProps) {
+export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, onRefreshIndex, onNavigate }: AdminProps) {
   const { t } = useTranslation();
 
   // — 从后端加载的用户数据 —
@@ -56,6 +58,16 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
   const [detailOpen, setDetailOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+
+  // ── 课程管理状态 ──
+  const [dbCourses, setDbCourses] = useState<AdminCourse[]>([]);
+  const [courseLoading, setCourseLoading] = useState(true);
+  const [coursePage, setCoursePage] = useState(1);
+  const [courseTotal, setCourseTotal] = useState(0);
+  const [courseSearch, setCourseSearch] = useState('');
+  const [courseStatusFilter, setCourseStatusFilter] = useState('');
+  const [deleteCourseTarget, setDeleteCourseTarget] = useState<AdminCourse | null>(null);
+  const [deleteCourseOpen, setDeleteCourseOpen] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -77,7 +89,20 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
     } catch { /* ignore */ }
   };
 
+  const loadCourses = async () => {
+    setCourseLoading(true);
+    try {
+      const result = await fetchAdminCourses(coursePage, 20, courseStatusFilter, courseSearch);
+      setDbCourses(result.courses);
+      setCourseTotal(result.pagination.total);
+    } catch {
+      setDbCourses([]);
+    }
+    setCourseLoading(false);
+  };
+
   useEffect(() => { loadUsers(); loadStats(); }, [page, roleFilter]);
+  useEffect(() => { loadCourses(); }, [coursePage, courseStatusFilter]);
 
   const handleSearch = () => { setPage(1); loadUsers(); };
 
@@ -114,6 +139,48 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
     } catch {
       toast.error(t('admin.deleteFailed'));
     }
+  };
+
+  const handleCourseSearch = () => { setCoursePage(1); loadCourses(); };
+
+  const handleDeleteCourse = async () => {
+    if (!deleteCourseTarget) return;
+    try {
+      await deleteCourse(deleteCourseTarget.id);
+      toast.success(t('admin.courseDeleted'));
+      setDeleteCourseOpen(false);
+      setDeleteCourseTarget(null);
+      loadCourses();
+      loadStats();
+    } catch {
+      toast.error(t('admin.deleteFailed'));
+    }
+  };
+
+  const handleToggleCourseStatus = async (courseId: string, currentStatus: string) => {
+    const newStatus = currentStatus === 'published' ? 'draft' : 'published';
+    try {
+      await updateCourseStatus(courseId, newStatus);
+      toast.success(t('admin.courseStatusChanged'));
+      loadCourses();
+    } catch {
+      toast.error(t('admin.deleteFailed'));
+    }
+  };
+
+  const statusBadgeVariant = (status: string): 'default' | 'secondary' | 'outline' => {
+    if (status === 'published') return 'default';
+    if (status === 'archived') return 'outline';
+    return 'secondary';
+  };
+
+  const statusLabel = (status: string): string => {
+    const map: Record<string, string> = {
+      draft: t('admin.statusDraft'),
+      published: t('admin.statusPublished'),
+      archived: t('admin.statusArchived'),
+    };
+    return map[status] || status;
   };
 
   const roleBadge = (role: string) => {
@@ -364,20 +431,156 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
           </Dialog>
         </TabsContent>
 
-        {/* ========== 课程管理（占位） ========== */}
+        {/* ========== 课程管理 ========== */}
         <TabsContent value="courses" className="space-y-4 mt-4">
+          {/* 搜索+筛选栏 */}
           <Card>
-            <CardHeader>
-              <CardTitle>{t('admin.courseManagement')}</CardTitle>
-              <CardDescription>{t('admin.courseManagementDesc')}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-center py-12 text-muted-foreground">
-                <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-30" />
-                <p>{t('admin.courseManagementComingSoon')}</p>
+            <CardContent className="pt-6">
+              <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
+                <div className="flex flex-col sm:flex-row gap-3 flex-1">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      placeholder={t('admin.searchUserPlaceholder')}
+                      className="pl-9"
+                      value={courseSearch}
+                      onChange={(e) => setCourseSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleCourseSearch()}
+                    />
+                  </div>
+                  <Select value={courseStatusFilter} onValueChange={(v) => { setCourseStatusFilter(v === 'all' ? '' : v); setCoursePage(1); }}>
+                    <SelectTrigger className="w-[140px]">
+                      <SelectValue placeholder={t('admin.filterByStatus')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">{t('admin.allStatus')}</SelectItem>
+                      <SelectItem value="draft">{t('admin.statusDraft')}</SelectItem>
+                      <SelectItem value="published">{t('admin.statusPublished')}</SelectItem>
+                      <SelectItem value="archived">{t('admin.statusArchived')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button onClick={handleCourseSearch}>{t('common.search')}</Button>
+                </div>
+                <Button onClick={() => onNavigate('/courses/new/edit')}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  {t('admin.createCourse')}
+                </Button>
               </div>
             </CardContent>
           </Card>
+
+          {/* 课程表格 */}
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('admin.courseManagement')} ({courseTotal})</CardTitle>
+              <CardDescription>{t('admin.courseManagementDesc')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {courseLoading ? (
+                <div className="text-center py-8 text-muted-foreground">{t('common.loading')}</div>
+              ) : dbCourses.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-30" />
+                  <p>{t('admin.noCourses')}</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('admin.courseTitle')}</TableHead>
+                        <TableHead className="hidden sm:table-cell">{t('admin.courseTeacher')}</TableHead>
+                        <TableHead className="hidden md:table-cell">{t('admin.courseChapters')}</TableHead>
+                        <TableHead>{t('admin.courseStatus')}</TableHead>
+                        <TableHead className="hidden md:table-cell">{t('admin.registerTime')}</TableHead>
+                        <TableHead>{t('admin.actions')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {dbCourses.map((c) => (
+                        <TableRow key={c.id}>
+                          <TableCell className="font-medium max-w-[200px] truncate">{c.title}</TableCell>
+                          <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">
+                            {c.teacher_name}
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                            {c.chapter_count}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={statusBadgeVariant(c.status)}>
+                              {statusLabel(c.status)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
+                            {formatDate(c.created_at)}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex gap-1">
+                              <Button variant="ghost" size="icon" onClick={() => onNavigate(`/courses/${c.id}`)} title={t('admin.viewCourse')}>
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              <Button variant="ghost" size="icon" onClick={() => onNavigate(`/courses/${c.id}/edit`)} title={t('admin.editCourse')}>
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost" size="icon"
+                                onClick={() => handleToggleCourseStatus(c.id, c.status)}
+                                title={c.status === 'published' ? t('admin.statusDraft') : t('admin.statusPublished')}
+                              >
+                                <BookOpenCheck className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost" size="icon"
+                                onClick={() => { setDeleteCourseTarget(c); setDeleteCourseOpen(true); }}
+                                className="text-destructive hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+
+              {/* 分页 */}
+              {courseTotal > 20 && (
+                <div className="flex items-center justify-between pt-4">
+                  <Button variant="outline" disabled={coursePage <= 1} onClick={() => setCoursePage(coursePage - 1)}>
+                    {t('common.prev')}
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    {coursePage} / {Math.ceil(courseTotal / 20)}
+                  </span>
+                  <Button variant="outline" disabled={coursePage >= Math.ceil(courseTotal / 20)} onClick={() => setCoursePage(coursePage + 1)}>
+                    {t('common.next')}
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* 删除确认弹窗 */}
+          <Dialog open={deleteCourseOpen} onOpenChange={setDeleteCourseOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('admin.confirmDeleteCourse')}</DialogTitle>
+                <DialogDescription>
+                  {t('admin.confirmDeleteCourseDesc', { title: deleteCourseTarget?.title || '' })}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setDeleteCourseOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button variant="destructive" onClick={handleDeleteCourse}>
+                  {t('common.delete')}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
 
         {/* ========== RAG 索引 ========== */}

@@ -334,6 +334,7 @@ export default function App() {
             users={users}
             courses={courses}
             indexStatus={indexStatus}
+            onNavigate={navigate}
             onRefreshIndex={(type) => {
               const status = indexStatus.find((s) => s.type === type);
               if (status) {
