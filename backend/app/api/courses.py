@@ -4,7 +4,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Course, Chapter, Section
+from app.models import Course, Chapter, Section, User
 from app.schemas import CourseCreate, CourseUpdate, ChapterCreate, SectionCreate
 from app.middleware.auth import get_current_user, require_role
 
@@ -50,7 +50,10 @@ def list_courses(
     result = []
     for c in courses:
         ch_count = db.query(Chapter).filter(Chapter.course_id == c.id).count()
-        result.append(_course_out(c, chapter_count=ch_count))
+        teacher = db.query(User).filter(User.id == c.teacher_id).first()
+        item = _course_out(c, chapter_count=ch_count)
+        item["teacher_name"] = teacher.name if teacher else ""
+        result.append(item)
 
     return {
         "code": 0,
@@ -104,9 +107,12 @@ def get_course(
         })
 
     ch_count = db.query(Chapter).filter(Chapter.course_id == course_id).count()
+    teacher = db.query(User).filter(User.id == course.teacher_id).first()
+    result = {**_course_out(course, chapter_count=ch_count), "chapters": chapter_list}
+    result["teacher_name"] = teacher.name if teacher else ""
     return {
         "code": 0,
-        "data": {**_course_out(course, chapter_count=ch_count), "chapters": chapter_list},
+        "data": result,
     }
 
 
