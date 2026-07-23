@@ -54,3 +54,44 @@ export async function fetchStats(): Promise<{
   const res = await api.get('/admin/stats');
   return res.data.data;
 }
+
+// ── 课程管理 ──
+
+export interface AdminCourse {
+  id: string;
+  title: string;
+  description: string;
+  teacher_id: string;
+  teacher_name: string;
+  cover_url: string | null;
+  status: 'draft' | 'published' | 'archived';
+  chapter_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface CourseListResult {
+  courses: AdminCourse[];
+  pagination: { page: number; size: number; total: number };
+}
+
+export async function fetchAdminCourses(
+  page = 1,
+  size = 20,
+  status = '',
+  search = ''
+): Promise<CourseListResult> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (status) params.set('status', status);
+  if (search) params.set('search', search);
+  const res = await api.get(`/admin/courses?${params}`);
+  return { courses: res.data.data, pagination: res.data.pagination };
+}
+
+export async function deleteCourse(courseId: string): Promise<void> {
+  await api.delete(`/courses/${courseId}`);
+}
+
+export async function updateCourseStatus(courseId: string, status: string): Promise<void> {
+  await api.put(`/courses/${courseId}`, { status });
+}
