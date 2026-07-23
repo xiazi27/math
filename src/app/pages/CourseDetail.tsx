@@ -1,6 +1,6 @@
 // 课程详情页面
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -10,6 +10,7 @@ import 'katex/dist/katex.min.css';
 import {
   ArrowLeft, ChevronLeft, ChevronRight, BookmarkPlus,
   Network, FileText, BookOpen, CheckCircle2, Circle,
+  ChevronDown, ChevronUp, Copy, Check,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
@@ -81,6 +82,60 @@ export function CourseDetail({
     toast.success(t('courses.noteAdded'));
   };
 
+  // ── 可折叠代码块组件 ──
+  const CodeBlock = ({ language, children }: { language: string; children: string }) => {
+    const [collapsed, setCollapsed] = useState(true);
+    const [copied, setCopied] = useState(false);
+
+    const handleCopy = () => {
+      navigator.clipboard.writeText(children);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+
+    const langLabel = language || 'code';
+    const lineCount = children.split('\n').length;
+
+    return (
+      <div className="my-4 rounded-lg border overflow-hidden">
+        {/* 头部栏 */}
+        <div
+          className="flex items-center justify-between px-3 py-2 bg-muted cursor-pointer select-none hover:bg-muted/80 transition-colors"
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {collapsed ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5" />
+            )}
+            <span className="font-medium text-foreground/70">{langLabel}</span>
+            <span>·</span>
+            <span>{lineCount} 行</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCopy();
+            }}
+          >
+            {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />}
+            <span className="ml-1">{copied ? '已复制' : '复制'}</span>
+          </Button>
+        </div>
+        {/* 代码内容（可折叠） */}
+        {!collapsed && (
+          <pre className="m-0 p-3 bg-muted/30 overflow-x-auto text-xs leading-relaxed border-t">
+            <code className={`language-${language || 'text'}`}>{children}</code>
+          </pre>
+        )}
+      </div>
+    );
+  };
+
   // 渲染 Markdown 内容（含 LaTeX 数学公式）
   const renderContent = (content: string) => {
     if (!content || !content.trim()) {
@@ -93,37 +148,78 @@ export function CourseDetail({
     }
 
     // 预处理：Quarto 代码块语法（```{python} → ```python）
-    const processed = content.replace(/```\{(\w+)\}/g, '```$1');
+    // 保护行内数学公式中的下划线不被 markdown 解析
+    const processed = content
+      .replace(/```\{(\w+)\}/g, '```$1')
+      .replace(/\$`([^`]+)`\$/g, (_, m: string) => `$${m}$`);
 
     return (
-      <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed
-        prose-headings:text-foreground prose-p:text-foreground/85
-        prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-sm
-        prose-pre:bg-muted prose-pre:border
-        prose-img:rounded-lg prose-img:shadow-md
-        prose-a:text-primary prose-a:underline
-        prose-table:border prose-th:bg-muted prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2
-        prose-blockquote:border-l-primary prose-blockquote:bg-muted/50 prose-blockquote:py-1 prose-blockquote:px-4
+      <div className="max-w-none text-sm leading-relaxed
+        [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-8 [&_h1]:mb-4 [&_h1]:pb-2 [&_h1]:border-b [&_h1]:border-border
+        [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:mt-6 [&_h2]:mb-3
+        [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:mt-5 [&_h3]:mb-2
+        [&_h4]:text-base [&_h4]:font-medium [&_h4]:mt-4 [&_h4]:mb-2
+        [&_p]:mb-3 [&_p]:text-foreground/85
+        [&_ul]:mb-3 [&_ul]:pl-6 [&_ul]:list-disc
+        [&_ol]:mb-3 [&_ol]:pl-6 [&_ol]:list-decimal
+        [&_li]:mb-1
+        [&_a]:text-primary [&_a]:underline
+        [&_blockquote]:border-l-4 [&_blockquote]:border-primary/30 [&_blockquote]:bg-muted/30 [&_blockquote]:px-4 [&_blockquote]:py-2 [&_blockquote]:my-3 [&_blockquote]:rounded-r-lg
+        [&_img]:max-w-full [&_img]:rounded-lg [&_img]:my-3
+        [&_hr]:my-6 [&_hr]:border-border
       ">
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath]}
+          remarkPlugins={[
+            [remarkMath, { singleDollarTextDelimiter: '$' }],
+            remarkGfm,
+          ]}
           rehypePlugins={[rehypeKatex]}
           components={{
-            // 代码块不转义 LaTeX
             code({ className, children, ...props }: any) {
-              const isInline = !className;
-              if (isInline) {
-                return (
-                  <code className="bg-muted px-1 py-0.5 rounded text-sm" {...props}>
-                    {children}
-                  </code>
-                );
+              const match = /language-(\w+)/.exec(className || '');
+              const isBlock = !!match;
+              const codeStr = String(children).replace(/\n$/, '');
+
+              if (isBlock) {
+                return <CodeBlock language={match![1]}>{codeStr}</CodeBlock>;
               }
+              // 行内代码
               return (
-                <code className={className} {...props}>
+                <code className="bg-muted px-1 py-0.5 rounded text-xs font-mono break-all" {...props}>
                   {children}
                 </code>
               );
+            },
+            pre({ children }: any) {
+              // 检查是否已经被 CodeBlock 包装
+              return <>{children}</>;
+            },
+            h1({ children, ...props }: any) {
+              return <h1 className="text-2xl font-bold mt-8 mb-4 pb-2 border-b border-border" {...props}>{children}</h1>;
+            },
+            h2({ children, ...props }: any) {
+              return <h2 className="text-xl font-semibold mt-6 mb-3" {...props}>{children}</h2>;
+            },
+            h3({ children, ...props }: any) {
+              return <h3 className="text-lg font-semibold mt-5 mb-2" {...props}>{children}</h3>;
+            },
+            table({ children, ...props }: any) {
+              return (
+                <div className="overflow-x-auto my-4">
+                  <table className="min-w-full border-collapse border text-sm" {...props}>
+                    {children}
+                  </table>
+                </div>
+              );
+            },
+            th({ children, ...props }: any) {
+              return <th className="border bg-muted px-3 py-2 text-left font-medium" {...props}>{children}</th>;
+            },
+            td({ children, ...props }: any) {
+              return <td className="border px-3 py-2" {...props}>{children}</td>;
+            },
+            img({ src, alt, ...props }: any) {
+              return <img src={src} alt={alt} className="max-w-full rounded-lg my-3" {...props} />;
             },
           }}
         >
