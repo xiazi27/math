@@ -557,7 +557,7 @@ export default function App() {
             <CourseEditor
               courseId={courseId !== 'new' ? courseId : undefined}
               onBack={() => navigate('/courses')}
-              onSave={async (courseData) => {
+              onSave={async (courseData, chapters) => {
                 try {
                   const payload = {
                     title: courseData.title,
@@ -565,12 +565,31 @@ export default function App() {
                     cover_url: courseData.thumbnail,
                     status: courseData.status || 'draft',
                   };
+                  let savedCourseId = courseId;
                   if (courseId === 'new') {
-                    await api.post('/courses/', payload);
+                    const res = await api.post('/courses/', payload);
+                    savedCourseId = res.data?.data?.id;
+                    if (!savedCourseId) throw new Error('no id returned');
                     toast.success('课程创建成功');
                   } else {
                     await api.put(`/courses/${courseId}`, payload);
                     toast.success('课程更新成功');
+                  }
+                  // 保存章节
+                  if (savedCourseId && chapters?.length) {
+                    for (let i = 0; i < chapters.length; i++) {
+                      const ch = chapters[i];
+                      const chPayload = {
+                        title: ch.title || `第${i + 1}章`,
+                        sort_order: ch.order || i,
+                      };
+                      if (ch.id && courseId !== 'new') {
+                        // 更新已有章节
+                        try { await api.put(`/courses/chapters/${ch.id}`, chPayload); } catch {/* skip */}
+                      } else {
+                        await api.post(`/courses/${savedCourseId}/chapters`, chPayload);
+                      }
+                    }
                   }
                 } catch {
                   toast.error(t('common.error'));

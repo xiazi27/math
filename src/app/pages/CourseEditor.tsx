@@ -33,7 +33,7 @@ import type { Course, Chapter, VisualizationComponent } from '../lib/types';
 interface CourseEditorProps {
   courseId?: string; // 如果提供则为编辑模式，否则为创建模式
   onBack: () => void;
-  onSave: (course: Partial<Course>) => void;
+  onSave: (course: Partial<Course>, chapters: Partial<Chapter>[]) => void;
 }
 
 export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
@@ -123,9 +123,8 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
       description,
       thumbnail,
       status: isPublished ? 'published' : 'draft',
-      totalChapters: chapters.length,
     };
-    onSave(courseData);
+    onSave(courseData, chapters);
   };
 
   const handleAddChapter = () => {
