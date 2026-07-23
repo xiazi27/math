@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
 import 'katex/dist/katex.min.css';
 import {
   ArrowLeft, ChevronLeft, ChevronRight, BookmarkPlus,
@@ -150,8 +149,7 @@ export function CourseDetail({
     // 预处理：Quarto 代码块语法（```{python} → ```python）
     // 保护行内数学公式中的下划线不被 markdown 解析
     const processed = content
-      .replace(/```\{(\w+)\}/g, '```$1')
-      .replace(/\$`([^`]+)`\$/g, (_, m: string) => `$${m}$`);
+      .replace(/```\{(\w+)\}/g, '```$1');
 
     return (
       <div className="max-w-none text-sm leading-relaxed
@@ -169,10 +167,7 @@ export function CourseDetail({
         [&_hr]:my-6 [&_hr]:border-border
       ">
         <ReactMarkdown
-          remarkPlugins={[
-            [remarkMath, { singleDollarTextDelimiter: '$' }],
-            remarkGfm,
-          ]}
+          remarkPlugins={[remarkMath]}
           rehypePlugins={[rehypeKatex]}
           components={{
             code({ className, children, ...props }: any) {
