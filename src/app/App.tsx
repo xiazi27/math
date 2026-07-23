@@ -586,7 +586,10 @@ export default function App() {
                         sort_order: ch.order || i,
                       };
                       try {
-                        if (ch.id && courseId !== 'new') {
+                        // 含 '-' 的 UUID 是数据库中已有章节 → PUT 更新
+                        // 不含 '-' 的是编辑器新增章节（如 ch1, ch2）→ POST 创建
+                        const isRealId = ch.id && ch.id.includes('-');
+                        if (isRealId) {
                           await api.put(`/courses/chapters/${ch.id}`, chPayload);
                         } else {
                           const chRes = await api.post(`/courses/${savedCourseId}/chapters`, chPayload);
