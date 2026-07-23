@@ -25,7 +25,7 @@ import { Badge } from '../components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { Separator } from '../components/ui/separator';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import api from '../services/api';
 import { toast } from 'sonner';
@@ -112,9 +112,6 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   const [showVisualizationDialog, setShowVisualizationDialog] = useState(false);
 
   // ── 导入文档 ──
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [importFileName, setImportFileName] = useState('');
-  const [importPreview, setImportPreview] = useState<{ chapters: number; sections: number } | null>(null);
   const fileImportRef = useRef<HTMLInputElement>(null);
 
   const handleImportDocument = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -127,7 +124,6 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
       const format = detectFormat(file.name);
       const result = parseDocument(text, format);
 
-      // 合并到现有章节
       const imported: Partial<Chapter>[] = result.map((ch, i) => ({
         id: `imp${Date.now()}_${i}`,
         title: ch.title,
@@ -138,13 +134,11 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
       }));
 
       setChapters([...chapters, ...imported]);
-      setImportPreview({ chapters: result.length, sections: result.reduce((sum, ch) => sum + ch.sections.length, 0) });
-      setImportFileName(file.name);
-      setImportDialogOpen(true);
+      const sectionCount = result.reduce((sum, ch) => sum + ch.sections.length, 0);
+      toast.success(`「${file.name}」导入完成：${result.length} 个章节、${sectionCount} 个段落`);
     };
     reader.readAsText(file);
 
-    // reset input
     if (fileImportRef.current) fileImportRef.current.value = '';
   };
 
@@ -760,29 +754,6 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
           </TabsContent>
         </Tabs>
 
-        {/* 导入文档结果预览 */}
-        <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>导入完成</DialogTitle>
-              <DialogDescription>文档已成功解析，章节已添加到列表中</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/50">
-                <FileUp className="h-8 w-8 text-primary" />
-                <div>
-                  <p className="font-medium text-sm">{importFileName}</p>
-                  <p className="text-xs text-muted-foreground">
-                    共导入 {importPreview?.chapters || 0} 个章节、{importPreview?.sections || 0} 个段落
-                  </p>
-                </div>
-              </div>
-              <Button className="w-full" onClick={() => setImportDialogOpen(false)}>
-                确定
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
       </div>
     </div>
   );
