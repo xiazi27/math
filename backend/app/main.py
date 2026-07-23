@@ -1,8 +1,10 @@
 """
 数学类交互式学习平台 — FastAPI 入口
 """
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from app.database import engine, Base, SessionLocal
 from app.models import User
 from app.services.auth_service import hash_password
@@ -43,7 +45,7 @@ app.add_middleware(
 )
 
 # — 注册路由 —
-from app.api import auth, users, courses, notes, qa, exercises, test_papers, code_labs, lean, badges, classes, admin
+from app.api import auth, users, courses, notes, qa, exercises, test_papers, code_labs, lean, badges, classes, admin, upload
 
 app.include_router(auth.router)
 app.include_router(users.router)
@@ -57,6 +59,12 @@ app.include_router(lean.router)
 app.include_router(badges.router)
 app.include_router(classes.router)
 app.include_router(admin.router)
+app.include_router(upload.router)
+
+# — 静态文件（上传的图片） —
+uploads_dir = os.path.join(os.path.dirname(__file__), "..", "uploads")
+os.makedirs(uploads_dir, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
 
 
 @app.get("/")

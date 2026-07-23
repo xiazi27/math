@@ -45,6 +45,7 @@ import { initializeData, resetAllData, getCourses, getChaptersByCourse, getNotes
 import { getCurrentUser, login as authLogin, register as authRegister, logout as authLogout, switchRole } from './lib/auth';
 import { getTheme, toggleTheme as utilToggleTheme, initTheme } from './lib/theme';
 import { mockRAGSearch, mockAIAnswer } from './lib/rag-mock';
+import api from './services/api';
 import type { User } from './lib/types';
 
 type Route = 
@@ -529,11 +530,17 @@ export default function App() {
             <CourseEditor
               courseId={courseId !== 'new' ? courseId : undefined}
               onBack={() => navigate('/courses')}
-              onSave={(courseData) => {
-                if (courseId === 'new') {
-                  toast.success('课程创建成功');
-                } else {
-                  toast.success('课程更新成功');
+              onSave={async (courseData) => {
+                try {
+                  if (courseId === 'new') {
+                    await api.post('/courses/', courseData);
+                    toast.success('课程创建成功');
+                  } else {
+                    await api.put(`/courses/${courseId}`, courseData);
+                    toast.success('课程更新成功');
+                  }
+                } catch {
+                  toast.error(t('common.error'));
                 }
                 navigate('/courses');
               }}

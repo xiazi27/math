@@ -1,6 +1,6 @@
 // 课程编辑器页面 - 创建和编辑课程
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -26,6 +26,8 @@ import { Switch } from '../components/ui/switch';
 import { Separator } from '../components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
+import api from '../services/api';
+import { toast } from 'sonner';
 import type { Course, Chapter, VisualizationComponent } from '../lib/types';
 
 interface CourseEditorProps {
@@ -47,6 +49,34 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
     isEditMode ? 'https://images.unsplash.com/photo-1676302447092-14a103558511?w=400&h=300&fit=crop' : undefined
   );
   const [isPublished, setIsPublished] = useState(isEditMode);
+
+  // 图片上传
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await api.post('/upload/image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data.code === 0 && res.data.data?.url) {
+        setThumbnail(res.data.data.url);
+        toast.success('图片上传成功');
+      } else {
+        toast.error(res.data.message || '上传失败');
+      }
+    } catch {
+      toast.error('图片上传失败');
+    }
+    setUploading(false);
+    // 重置 input 以便重复上传同一文件
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   // 章节列表
   const [chapters, setChapters] = useState<Partial<Chapter>[]>(
@@ -238,10 +268,23 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
                             value={thumbnail || ''}
                             onChange={(e) => setThumbnail(e.target.value)}
                           />
-                          <Button variant="outline" size="sm" className="w-full">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            disabled={uploading}
+                            onClick={() => fileInputRef.current?.click()}
+                          >
                             <Upload className="mr-2 h-4 w-4" />
-                            上传图片
+                            {uploading ? '上传中...' : '上传图片'}
                           </Button>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleImageUpload}
+                          />
                         </div>
                       </div>
                     </div>
