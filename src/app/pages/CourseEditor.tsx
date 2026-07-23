@@ -25,7 +25,7 @@ import { Badge } from '../components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { Separator } from '../components/ui/separator';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../components/ui/dialog';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import api from '../services/api';
 import { toast } from 'sonner';
@@ -765,6 +765,7 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>导入完成</DialogTitle>
+              <DialogDescription>文档已成功解析，章节已添加到列表中</DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
               <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/50">
