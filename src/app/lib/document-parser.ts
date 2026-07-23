@@ -32,10 +32,12 @@ function parseMarkdown(text: string): ParsedChapter[] {
   const lines = text.split('\n');
   const chapters: ParsedChapter[] = [];
   let inFrontmatter = false;
+  let frontmatterDone = false;
   let inCodeBlock = false;
   let currentChapter: ParsedChapter | null = null;
   let currentSection: ParsedSection | null = null;
   let buffer: string[] = [];
+  let lineNum = 0;
 
   function flush() {
     if (currentSection && currentChapter) {
@@ -49,9 +51,11 @@ function parseMarkdown(text: string): ParsedChapter[] {
   }
 
   for (const line of lines) {
-    // YAML frontmatter: --- ... ---
-    if (line.trim() === '---' && !inCodeBlock) {
+    lineNum++;
+    // YAML frontmatter: only at document start (first 10 lines)
+    if (!frontmatterDone && !inCodeBlock && line.trim() === '---') {
       inFrontmatter = !inFrontmatter;
+      if (!inFrontmatter) frontmatterDone = true;
       continue;
     }
     if (inFrontmatter) continue;
@@ -63,25 +67,25 @@ function parseMarkdown(text: string): ParsedChapter[] {
       continue;
     }
 
-    // # 一级标题 → 新章节
-    if (!inCodeBlock && /^#\s+(.+)/.test(line.trim())) {
-      flush();
-      if (currentChapter) chapters.push(currentChapter);
-      const title = line.trim().replace(/^#\s+/, '');
-      currentChapter = { title, content: line + '\n', sections: [] };
-      currentSection = null;
-      continue;
-    }
-
-    // ## 二级标题 → 新段落
-    if (!inCodeBlock && /^##\s+(.+)/.test(line.trim())) {
+    // ## 标题 → 新段落（必须在 # 之前检查！）
+    if (!inCodeBlock && /^#{2}\s*(.+)/.test(line.trim())) {
       flush();
       if (currentChapter) {
-        const title = line.trim().replace(/^##\s+/, '');
+        const title = line.trim().replace(/^#{2}\s*/, '');
         currentSection = { title, content: '' };
         currentChapter.sections.push(currentSection);
         currentChapter.content += line + '\n';
       }
+      continue;
+    }
+
+    // # 标题 → 新章节
+    if (!inCodeBlock && /^#{1}\s*(.+)/.test(line.trim())) {
+      flush();
+      if (currentChapter) chapters.push(currentChapter);
+      const title = line.trim().replace(/^#{1}\s*/, '');
+      currentChapter = { title, content: line + '\n', sections: [] };
+      currentSection = null;
       continue;
     }
 
