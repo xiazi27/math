@@ -67,7 +67,13 @@ export function CourseDetailView({
     courseId: ch.course_id || courseId,
     title: ch.title,
     order: ch.sort_order || 0,
-    content: ch.sections?.map((s: any) => s.content || '').join('\n\n') || '',
+    content: ch.sections?.length > 0
+      ? ch.sections.map((s: any) => {
+          // s.content 可能是 JSON {text:"..."} 也可能是纯字符串
+          const text = typeof s.content === 'object' ? s.content?.text || '' : (s.content || '');
+          return `## ${s.title || ''}\n\n${text}`;
+        }).join('\n\n')
+      : '',
     estimatedMinutes: 30,
   }));
 

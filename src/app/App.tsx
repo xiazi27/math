@@ -49,6 +49,50 @@ import { mockRAGSearch, mockAIAnswer } from './lib/rag-mock';
 import api from './services/api';
 import type { User, Course as CourseType } from './lib/types';
 
+/**
+ * 将章节的 Markdown 内容按 ## 标题拆分为段落
+ */
+function splitContentIntoSections(content: string): { title: string; content: string }[] {
+  const sections: { title: string; content: string }[] = [];
+  const lines = content.split('\n');
+  let currentTitle = '正文';
+  let currentLines: string[] = [];
+  let inCodeBlock = false;
+
+  for (const line of lines) {
+    // 跳过代码块
+    if (line.trim().startsWith('```')) {
+      inCodeBlock = !inCodeBlock;
+      currentLines.push(line);
+      continue;
+    }
+
+    // ## 标题 → 新段落
+    if (!inCodeBlock && /^#{2}\s*(.+)/.test(line.trim())) {
+      if (currentLines.length > 0 || sections.length === 0) {
+        sections.push({ title: currentTitle, content: currentLines.join('\n').trim() });
+      }
+      currentTitle = line.trim().replace(/^#{2}\s*/, '');
+      currentLines = [];
+      continue;
+    }
+
+    currentLines.push(line);
+  }
+
+  // 刷出最后一个段落
+  if (currentLines.length > 0) {
+    sections.push({ title: currentTitle, content: currentLines.join('\n').trim() });
+  }
+
+  // 如果没有任何段落，整个内容作为一个段落
+  if (sections.length === 0 && content.trim()) {
+    sections.push({ title: '正文', content: content.trim() });
+  }
+
+  return sections;
+}
+
 type Route = 
   | '/login'
   | '/register'
@@ -593,7 +637,7 @@ export default function App() {
                     console.log('[save] updated course:', courseId, 'chapters:', chapters?.length);
                     toast.success('课程更新成功');
                   }
-                  // 保存章节
+                  // 保存章节（含内容）
                   if (savedCourseId && chapters?.length) {
                     for (let i = 0; i < chapters.length; i++) {
                       const ch = chapters[i];
@@ -601,18 +645,37 @@ export default function App() {
                         title: ch.title || `第${i + 1}章`,
                         sort_order: ch.order || i,
                       };
+                      let chapterId = ch.id;
                       try {
-                        // 含 '-' 的 UUID 是数据库中已有章节 → PUT 更新
-                        // 不含 '-' 的是编辑器新增章节（如 ch1, ch2）→ POST 创建
-                        const isRealId = ch.id && ch.id.includes('-');
+                        const isRealId = ch.id && ch.id.includes('-') && /^[a-f0-9-]{36}$/.test(ch.id);
                         if (isRealId) {
                           await api.put(`/courses/chapters/${ch.id}`, chPayload);
+                          chapterId = ch.id;
                         } else {
                           const chRes = await api.post(`/courses/${savedCourseId}/chapters`, chPayload);
-                          console.log('[save] chapter saved:', chRes.data?.data?.id);
+                          chapterId = chRes.data?.data?.id;
                         }
                       } catch (chErr: any) {
                         console.error('[save] chapter failed:', chPayload.title, chErr?.response?.data || chErr);
+                        continue;
+                      }
+
+                      // 保存章节内容为段落——按 ## 标题拆分为 section
+                      if (chapterId && ch.content) {
+                        const sections = splitContentIntoSections(ch.content);
+                        for (let si = 0; si < sections.length; si++) {
+                          try {
+                            const existingId = ch.id?.includes('-') ? undefined : undefined;
+                            await api.post(`/courses/chapters/${chapterId}/sections`, {
+                              title: sections[si].title,
+                              content: { text: sections[si].content },
+                              content_type: 'markdown',
+                              sort_order: si,
+                            });
+                          } catch (secErr: any) {
+                            console.error('[save] section failed:', sections[si].title, secErr?.response?.data || secErr);
+                          }
+                        }
                       }
                     }
                   }
