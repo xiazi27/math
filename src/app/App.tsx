@@ -32,6 +32,7 @@ import { ClassEditor } from './pages/ClassEditor';
 import { CourseEditor } from './pages/CourseEditor';
 import { CodeLabEditor } from './pages/CodeLabEditor';
 import { QuestionDetail } from './pages/QuestionDetail';
+import { CourseDetailView } from './components/CourseDetailView';
 
 // 布局组件
 import { Navbar } from './components/layout/Navbar';
@@ -84,6 +85,9 @@ export default function App() {
 
   // ── 从后端加载的课程数据 ──
   const [apiCourses, setApiCourses] = useState<CourseType[]>([]);
+  // ── 当前课程详情（章节） ──
+  const [courseDetail, setCourseDetail] = useState<any>(null);
+  const [courseDetailLoading, setCourseDetailLoading] = useState(false);
 
   // 初始化
   useEffect(() => {
@@ -132,6 +136,18 @@ export default function App() {
       // 后端不可用时回落 mock
       setApiCourses(getCourses());
     }
+  };
+
+  // ── 加载课程详情（章节） ──
+  const loadCourseDetail = async (courseId: string) => {
+    setCourseDetailLoading(true);
+    try {
+      const res = await api.get(`/courses/${courseId}`);
+      setCourseDetail(res.data?.data);
+    } catch {
+      setCourseDetail(null);
+    }
+    setCourseDetailLoading(false);
   };
 
   // 用户登录后加载课程
@@ -616,107 +632,18 @@ export default function App() {
           if (!currentUser) return null;
 
           const courseId = currentRoute.replace('/courses/', '');
-          const course = apiCourses.find((c) => c.id === courseId);
 
-          if (!course) {
-            toast.error(t('courses.courseNotFound'));
-            navigate('/courses');
-            return null;
-          }
-          
-          const chapters = getChaptersByCourse(courseId);
-          const progress = getUserProgress(currentUser.id, courseId);
-          const questions = getQuestions().filter((q) => q.courseId === courseId);
-          
+          // 路由切换时加载课程详情
           return (
-            <CourseDetail
-              course={course}
-              chapters={chapters}
-              completedChapters={progress?.completedChapters || []}
-              currentChapterId={progress?.lastAccessedChapter}
-              progress={progress?.progressPercentage || 0}
-              questions={questions}
-              onBack={() => navigate('/courses')}
-              onSelectChapter={(chapterId) => {
-                updateProgress(currentUser.id, courseId, {
-                  lastAccessedChapter: chapterId,
-                });
-              }}
-              onCompleteChapter={(chapterId) => {
-                const currentProgress = progress || {
-                  userId: currentUser.id,
-                  courseId,
-                  completedChapters: [],
-                  progressPercentage: 0,
-                };
-                
-                const newCompletedChapters = currentProgress.completedChapters.includes(chapterId)
-                  ? currentProgress.completedChapters
-                  : [...currentProgress.completedChapters, chapterId];
-                
-                const newPercentage = Math.round((newCompletedChapters.length / chapters.length) * 100);
-                
-                updateProgress(currentUser.id, courseId, {
-                  completedChapters: newCompletedChapters,
-                  progressPercentage: newPercentage,
-                });
-              }}
-              onAddNote={(chapterId, excerpt) => {
-                const note = {
-                  id: `n${Date.now()}`,
-                  userId: currentUser.id,
-                  courseId,
-                  chapterId,
-                  content: '添加您的笔记内容...',
-                  tags: ['笔记'],
-                  excerpt,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                };
-                addNote(note);
-              }}
-              onAskAI={async (question, options) => {
-                const sources = await mockRAGSearch(question, {
-                  ...options,
-                  userId: currentUser.id,
-                });
-                const answer = await mockAIAnswer(question, sources);
-                
-                // 添加到问题记录
-                const newQuestion = {
-                  id: `q${Date.now()}`,
-                  userId: currentUser.id,
-                  courseId,
-                  chapterId: progress?.lastAccessedChapter || chapters[0].id,
-                  title: question.substring(0, 50),
-                  content: question,
-                  type: 'ai' as const,
-                  status: 'answered' as const,
-                  isPinned: false,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                };
-                addQuestion(newQuestion);
-              }}
-              onAskTeacher={(question) => {
-                const newQuestion = {
-                  id: `q${Date.now()}`,
-                  userId: currentUser.id,
-                  courseId,
-                  chapterId: progress?.lastAccessedChapter || chapters[0].id,
-                  title: question.substring(0, 50),
-                  content: question,
-                  type: 'teacher' as const,
-                  status: 'open' as const,
-                  isPinned: false,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                };
-                addQuestion(newQuestion);
-                toast.success('问题已提交，等待教师回答');
-              }}
-              onNavigateToKnowledgeGraph={() => navigate(`/courses/${courseId}/knowledge-graph`)}
-              onNavigateToExercises={() => navigate(`/courses/${courseId}/exercises`)}
+            <CourseDetailView
+              courseId={courseId}
+              currentUser={currentUser}
+              apiCourses={apiCourses}
+              loadCourseDetail={loadCourseDetail}
+              courseDetail={courseDetail}
+              courseDetailLoading={courseDetailLoading}
+              navigate={navigate}
+              t={t}
             />
           );
         }

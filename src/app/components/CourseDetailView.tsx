@@ -1,0 +1,179 @@
+/**
+ * 课程详情页面包装器 — 从 API 加载章节数据，支持笔记/AI问答/章节进度
+ */
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { CourseDetail } from '../pages/CourseDetail';
+import { EmptyState } from './EmptyState';
+import { BookOpen } from 'lucide-react';
+import {
+  getChaptersByCourse, getUserProgress, getQuestions,
+  updateProgress, addNote, addQuestion,
+} from '../lib/storage';
+import { mockRAGSearch, mockAIAnswer } from '../lib/rag-mock';
+import type { User, Course as CourseType, Chapter } from '../lib/types';
+
+interface CourseDetailViewProps {
+  courseId: string;
+  currentUser: User;
+  apiCourses: CourseType[];
+  loadCourseDetail: (id: string) => Promise<void>;
+  courseDetail: any;
+  courseDetailLoading: boolean;
+  navigate: (route: string) => void;
+  t: any;
+}
+
+export function CourseDetailView({
+  courseId,
+  currentUser,
+  apiCourses,
+  loadCourseDetail,
+  courseDetail,
+  courseDetailLoading,
+  navigate,
+  t,
+}: CourseDetailViewProps) {
+  const [loaded, setLoaded] = useState(false);
+
+  // 路由切换时加载详情
+  useEffect(() => {
+    setLoaded(false);
+    loadCourseDetail(courseId).then(() => setLoaded(true));
+  }, [courseId]);
+
+  const course = apiCourses.find((c) => c.id === courseId);
+
+  if (!course && apiCourses.length > 0) {
+    toast.error(t('courses.courseNotFound'));
+    navigate('/courses');
+    return null;
+  }
+
+  if (!loaded || courseDetailLoading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="animate-pulse text-muted-foreground">{t('common.loading')}</div>
+      </div>
+    );
+  }
+
+  // 从 API 数据构建章节列表
+  const apiChapters: Chapter[] = (courseDetail?.chapters || []).map((ch: any) => ({
+    id: ch.id,
+    courseId: ch.course_id || courseId,
+    title: ch.title,
+    order: ch.sort_order || 0,
+    content: ch.sections?.map((s: any) => s.content || '').join('\n\n') || '',
+    estimatedMinutes: 30,
+  }));
+
+  // Fallback: 如果 API 没返回章节，尝试 localStorage
+  const chapters = apiChapters.length > 0 ? apiChapters : getChaptersByCourse(courseId);
+  const progress = getUserProgress(currentUser.id, courseId);
+  const questions = getQuestions().filter((q) => q.courseId === courseId);
+
+  return (
+    <CourseDetail
+      course={course || {
+        id: courseId,
+        title: courseDetail?.title || t('common.loading'),
+        description: courseDetail?.description || '',
+        instructor: '',
+        enrolledStudents: 0,
+        totalChapters: apiChapters.length,
+        createdAt: new Date().toISOString(),
+      }}
+      chapters={chapters}
+      completedChapters={progress?.completedChapters || []}
+      currentChapterId={progress?.lastAccessedChapter}
+      progress={progress?.progressPercentage || 0}
+      questions={questions}
+      onBack={() => navigate('/courses')}
+      onSelectChapter={(chapterId) => {
+        updateProgress(currentUser.id, courseId, {
+          lastAccessedChapter: chapterId,
+        });
+      }}
+      onCompleteChapter={(chapterId) => {
+        const currentProgress = progress || {
+          userId: currentUser.id,
+          courseId,
+          completedChapters: [],
+          progressPercentage: 0,
+        };
+
+        const newCompletedChapters = currentProgress.completedChapters.includes(chapterId)
+          ? currentProgress.completedChapters
+          : [...currentProgress.completedChapters, chapterId];
+
+        const newPercentage = Math.round((newCompletedChapters.length / chapters.length) * 100);
+
+        updateProgress(currentUser.id, courseId, {
+          completedChapters: newCompletedChapters,
+          progressPercentage: newPercentage,
+        });
+      }}
+      onAddNote={(chapterId, excerpt) => {
+        const note = {
+          id: `n${Date.now()}`,
+          userId: currentUser.id,
+          courseId,
+          chapterId,
+          content: '添加您的笔记内容...',
+          tags: ['笔记'],
+          excerpt,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        addNote(note);
+      }}
+      onAskAI={async (question, options) => {
+        const sources = await mockRAGSearch(question, {
+          ...options,
+          userId: currentUser.id,
+        });
+        await mockAIAnswer(question, sources);
+
+        const firstChapterId = chapters[0]?.id;
+        if (!firstChapterId) return;
+        const newQuestion = {
+          id: `q${Date.now()}`,
+          userId: currentUser.id,
+          courseId,
+          chapterId: progress?.lastAccessedChapter || firstChapterId,
+          title: question.substring(0, 50),
+          content: question,
+          type: 'ai' as const,
+          status: 'answered' as const,
+          isPinned: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        addQuestion(newQuestion);
+      }}
+      onAskTeacher={(question) => {
+        const firstChapterId = chapters[0]?.id;
+        if (!firstChapterId) return;
+        const newQuestion = {
+          id: `q${Date.now()}`,
+          userId: currentUser.id,
+          courseId,
+          chapterId: progress?.lastAccessedChapter || firstChapterId,
+          title: question.substring(0, 50),
+          content: question,
+          type: 'teacher' as const,
+          status: 'open' as const,
+          isPinned: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        addQuestion(newQuestion);
+        toast.success(t('qa.questionSubmitted'));
+      }}
+      onNavigateToKnowledgeGraph={() => navigate(`/courses/${courseId}/knowledge-graph`)}
+      onNavigateToExercises={() => navigate(`/courses/${courseId}/exercises`)}
+    />
+  );
+}
