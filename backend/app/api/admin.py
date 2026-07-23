@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import User
+from app.models import User, Course, Chapter
 from app.middleware.auth import require_role
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -122,4 +122,46 @@ def get_stats(
             "admins": admins,
             "total_courses": 0,   # 后续实现
         },
+    }
+
+
+@router.get("/courses")
+def list_courses_admin(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    status: str = "",
+    search: str = "",
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_role("admin")),
+):
+    """管理端课程列表（含教师名、章节数）"""
+    q = db.query(Course)
+    if status in ("draft", "published", "archived"):
+        q = q.filter(Course.status == status)
+    if search:
+        q = q.filter(Course.title.contains(search) | Course.description.contains(search))
+    total = q.count()
+    courses = q.order_by(Course.created_at.desc()).offset((page - 1) * size).limit(size).all()
+
+    result = []
+    for c in courses:
+        teacher = db.query(User).filter(User.id == c.teacher_id).first()
+        ch_count = db.query(Chapter).filter(Chapter.course_id == c.id).count()
+        result.append({
+            "id": c.id,
+            "title": c.title,
+            "description": c.description,
+            "teacher_id": c.teacher_id,
+            "teacher_name": teacher.name if teacher else "未知",
+            "cover_url": c.cover_url,
+            "status": c.status,
+            "chapter_count": ch_count,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+        })
+
+    return {
+        "code": 0,
+        "data": result,
+        "pagination": {"page": page, "size": size, "total": total},
     }
