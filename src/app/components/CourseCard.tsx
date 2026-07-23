@@ -71,7 +71,7 @@ export function CourseCard({ course, progress, onView, onContinue }: CourseCardP
           <div className="w-0.5 h-3 bg-border" />
           <div className="flex items-center gap-1">
             <Clock className="h-3 w-3" />
-            <span className="truncate max-w-[80px]">{course.instructor}</span>
+            <span>{course.totalChapters * 45} 分钟</span>
           </div>
         </div>
 
