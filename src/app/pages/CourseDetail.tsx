@@ -163,6 +163,9 @@ export function CourseDetail({
           .katex .msupsub { font-size: 0.75em; }
           .katex .sub-html, .katex .sup-html { font-size: 0.75em; }
           .katex .msub .msubsup, .katex .msup .msupsub { font-size: 0.75em; }
+          .katex .mfrac { padding: 0.15em 0; }
+          .katex .mfrac .frac-line { margin: 0.15em 0; }
+          .katex .mfrac .vlist > span > .pstrut { height: 2.2em; }
         `}</style>
       <div className="max-w-none text-sm leading-relaxed
         [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-8 [&_h1]:mb-4 [&_h1]:pb-2 [&_h1]:border-b [&_h1]:border-border
