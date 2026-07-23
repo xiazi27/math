@@ -2,6 +2,11 @@
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import remarkGfm from 'remark-gfm';
+import 'katex/dist/katex.min.css';
 import {
   ArrowLeft, ChevronLeft, ChevronRight, BookmarkPlus,
   Network, FileText, BookOpen, CheckCircle2, Circle,
@@ -76,7 +81,7 @@ export function CourseDetail({
     toast.success(t('courses.noteAdded'));
   };
 
-  // 渲染 Markdown 内容
+  // 渲染 Markdown 内容（含 LaTeX 数学公式）
   const renderContent = (content: string) => {
     if (!content || !content.trim()) {
       return (
@@ -86,16 +91,45 @@ export function CourseDetail({
         </div>
       );
     }
+
+    // 预处理：Quarto 代码块语法（```{python} → ```python）
+    const processed = content.replace(/```\{(\w+)\}/g, '```$1');
+
     return (
-      <div
-        className="prose dark:prose-invert max-w-none text-sm leading-relaxed"
-        dangerouslySetInnerHTML={{
-          __html: content
-            .replace(/\$\$(.*?)\$\$/gs, '<code class="math-block bg-muted px-1 rounded">$1</code>')
-            .replace(/\$(.*?)\$/g, '<code class="math-inline bg-muted px-0.5 rounded">$1</code>')
-            .replace(/\n/g, '<br/>'),
-        }}
-      />
+      <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed
+        prose-headings:text-foreground prose-p:text-foreground/85
+        prose-code:bg-muted prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-sm
+        prose-pre:bg-muted prose-pre:border
+        prose-img:rounded-lg prose-img:shadow-md
+        prose-a:text-primary prose-a:underline
+        prose-table:border prose-th:bg-muted prose-th:px-3 prose-th:py-2 prose-td:px-3 prose-td:py-2
+        prose-blockquote:border-l-primary prose-blockquote:bg-muted/50 prose-blockquote:py-1 prose-blockquote:px-4
+      ">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[rehypeKatex]}
+          components={{
+            // 代码块不转义 LaTeX
+            code({ className, children, ...props }: any) {
+              const isInline = !className;
+              if (isInline) {
+                return (
+                  <code className="bg-muted px-1 py-0.5 rounded text-sm" {...props}>
+                    {children}
+                  </code>
+                );
+              }
+              return (
+                <code className={className} {...props}>
+                  {children}
+                </code>
+              );
+            },
+          }}
+        >
+          {processed}
+        </ReactMarkdown>
+      </div>
     );
   };
 
