@@ -9,6 +9,7 @@ import {
   Eye,
   Trash2,
   Upload,
+  FileUp,
   Image as ImageIcon,
   Code,
   FileText,
@@ -29,6 +30,7 @@ import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import api from '../services/api';
 import { toast } from 'sonner';
 import type { Course, Chapter, VisualizationComponent } from '../lib/types';
+import { parseDocument, detectFormat } from '../lib/document-parser';
 
 interface CourseEditorProps {
   courseId?: string; // 如果提供则为编辑模式，否则为创建模式
@@ -108,6 +110,43 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
 
   const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
   const [showVisualizationDialog, setShowVisualizationDialog] = useState(false);
+
+  // ── 导入文档 ──
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importPreview, setImportPreview] = useState<{ chapters: number; sections: number } | null>(null);
+  const fileImportRef = useRef<HTMLInputElement>(null);
+
+  const handleImportDocument = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = reader.result as string;
+      const format = detectFormat(file.name);
+      const result = parseDocument(text, format);
+
+      // 合并到现有章节
+      const imported: Partial<Chapter>[] = result.map((ch, i) => ({
+        id: `imp${Date.now()}_${i}`,
+        title: ch.title,
+        order: chapters.length + i + 1,
+        content: ch.content,
+        estimatedMinutes: Math.max(30, Math.ceil(ch.content.length / 500) * 5),
+        visualizations: [],
+      }));
+
+      setChapters([...chapters, ...imported]);
+      setImportPreview({ chapters: result.length, sections: result.reduce((sum, ch) => sum + ch.sections.length, 0) });
+      setImportFileName(file.name);
+      setImportDialogOpen(true);
+    };
+    reader.readAsText(file);
+
+    // reset input
+    if (fileImportRef.current) fileImportRef.current.value = '';
+  };
 
   // 可视化组件状态
   const [vizType, setVizType] = useState<VisualizationComponent['type']>('image');
@@ -336,9 +375,21 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle>章节列表</CardTitle>
-                    <Button size="sm" onClick={handleAddChapter}>
-                      <Plus className="h-4 w-4" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="outline" onClick={() => fileImportRef.current?.click()} title="导入文档">
+                        <FileUp className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" onClick={handleAddChapter}>
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <input
+                      ref={fileImportRef}
+                      type="file"
+                      accept=".md,.qmd,.rmd,.tex,.html,.htm,.txt"
+                      className="hidden"
+                      onChange={handleImportDocument}
+                    />
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2">
@@ -708,6 +759,29 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {/* 导入文档结果预览 */}
+        <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>导入完成</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/50">
+                <FileUp className="h-8 w-8 text-primary" />
+                <div>
+                  <p className="font-medium text-sm">{importFileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    共导入 {importPreview?.chapters || 0} 个章节、{importPreview?.sections || 0} 个段落
+                  </p>
+                </div>
+              </div>
+              <Button className="w-full" onClick={() => setImportDialogOpen(false)}>
+                确定
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
