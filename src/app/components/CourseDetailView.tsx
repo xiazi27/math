@@ -36,11 +36,13 @@ export function CourseDetailView({
   t,
 }: CourseDetailViewProps) {
   const [loaded, setLoaded] = useState(false);
+  const [currentChapterId, setCurrentChapterId] = useState<string | undefined>(undefined);
 
   // 路由切换时加载详情
   useEffect(() => {
     setLoaded(false);
     loadCourseDetail(courseId).then(() => setLoaded(true));
+    setCurrentChapterId(undefined);
   }, [courseId]);
 
   const course = apiCourses.find((c) => c.id === courseId);
@@ -87,11 +89,12 @@ export function CourseDetailView({
       }}
       chapters={chapters}
       completedChapters={progress?.completedChapters || []}
-      currentChapterId={progress?.lastAccessedChapter}
+      currentChapterId={currentChapterId}
       progress={progress?.progressPercentage || 0}
       questions={questions}
       onBack={() => navigate('/courses')}
       onSelectChapter={(chapterId) => {
+        setCurrentChapterId(chapterId);
         updateProgress(currentUser.id, courseId, {
           lastAccessedChapter: chapterId,
         });

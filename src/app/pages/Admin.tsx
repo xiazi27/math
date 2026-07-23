@@ -195,10 +195,19 @@ export function Admin({ users: _mockUsers, courses: _mockCourses, indexStatus, o
 
   const formatDate = (d: string | null) => {
     if (!d) return '-';
-    return new Date(d).toLocaleString('zh-CN', {
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit',
-    });
+    try {
+      // 截断到秒级，去掉微秒部分以确保跨浏览器兼容
+      const clean = d.replace(/\.\d+/, '');
+      const date = new Date(clean);
+      if (isNaN(date.getTime())) return d.slice(0, 16).replace('T', ' ');
+      return date.toLocaleDateString('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+      }) + ' ' + date.toLocaleTimeString('zh-CN', {
+        hour: '2-digit', minute: '2-digit',
+      });
+    } catch {
+      return d.slice(0, 16).replace('T', ' ');
+    }
   };
 
   return (
