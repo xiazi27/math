@@ -6,10 +6,12 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import {
   ArrowLeft, ChevronLeft, ChevronRight, BookmarkPlus,
   Network, FileText, BookOpen, CheckCircle2, Circle,
-  ChevronDown, ChevronUp, Copy, Check,
+  ChevronDown, ChevronUp, Copy, Check, Code2,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
@@ -81,7 +83,7 @@ export function CourseDetail({
     toast.success(t('courses.noteAdded'));
   };
 
-  // ── 可折叠代码块组件 ──
+  // ── 可折叠语法高亮代码块 ──
   const CodeBlock = ({ language, children }: { language: string; children: string }) => {
     const [collapsed, setCollapsed] = useState(true);
     const [copied, setCopied] = useState(false);
@@ -92,22 +94,23 @@ export function CourseDetail({
       setTimeout(() => setCopied(false), 2000);
     };
 
-    const langLabel = language || 'code';
+    const langLabel = language || 'plaintext';
     const lineCount = children.split('\n').length;
 
     return (
-      <div className="my-4 rounded-lg border overflow-hidden">
+      <div className="my-4 rounded-lg border overflow-hidden text-xs">
         {/* 头部栏 */}
         <div
-          className="flex items-center justify-between px-3 py-2 bg-muted cursor-pointer select-none hover:bg-muted/80 transition-colors"
+          className="flex items-center justify-between px-3 py-1.5 bg-muted cursor-pointer select-none hover:bg-muted/80 transition-colors"
           onClick={() => setCollapsed(!collapsed)}
         >
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 text-muted-foreground">
             {collapsed ? (
-              <ChevronDown className="h-3.5 w-3.5" />
+              <ChevronDown className="h-3 w-3" />
             ) : (
-              <ChevronUp className="h-3.5 w-3.5" />
+              <ChevronUp className="h-3 w-3" />
             )}
+            <Code2 className="h-3 w-3" />
             <span className="font-medium text-foreground/70">{langLabel}</span>
             <span>·</span>
             <span>{lineCount} 行</span>
@@ -115,21 +118,24 @@ export function CourseDetail({
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-xs"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleCopy();
-            }}
+            className="h-5 px-1.5 text-[10px]"
+            onClick={(e) => { e.stopPropagation(); handleCopy(); }}
           >
             {copied ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />}
-            <span className="ml-1">{copied ? '已复制' : '复制'}</span>
           </Button>
         </div>
         {/* 代码内容（可折叠） */}
         {!collapsed && (
-          <pre className="m-0 p-3 bg-muted/30 overflow-x-auto text-xs leading-relaxed border-t">
-            <code className={`language-${language || 'text'}`}>{children}</code>
-          </pre>
+          <div className="border-t [&_pre]:!m-0 [&_pre]:!rounded-none [&_pre]:!bg-transparent [&_code]:!text-xs">
+            <SyntaxHighlighter
+              language={language || 'text'}
+              style={oneLight}
+              customStyle={{ margin: 0, borderRadius: 0, background: 'transparent' }}
+              codeTagProps={{ style: { fontSize: '0.75rem', lineHeight: '1.6' } }}
+            >
+              {children}
+            </SyntaxHighlighter>
+          </div>
         )}
       </div>
     );
@@ -152,6 +158,12 @@ export function CourseDetail({
       .replace(/```\{(\w+)\}/g, '```$1');
 
     return (
+      <>
+        <style>{`
+          .katex .msupsub { font-size: 0.75em; }
+          .katex .sub-html, .katex .sup-html { font-size: 0.75em; }
+          .katex .msub .msubsup, .katex .msup .msupsub { font-size: 0.75em; }
+        `}</style>
       <div className="max-w-none text-sm leading-relaxed
         [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mt-8 [&_h1]:mb-4 [&_h1]:pb-2 [&_h1]:border-b [&_h1]:border-border
         [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:mt-6 [&_h2]:mb-3
@@ -221,6 +233,7 @@ export function CourseDetail({
           {processed}
         </ReactMarkdown>
       </div>
+      </>
     );
   };
 
