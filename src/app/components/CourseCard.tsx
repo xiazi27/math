@@ -1,10 +1,12 @@
 // 课程卡片组件
 
-import { BookOpen, Users, Clock } from 'lucide-react';
+import { BookOpen, Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { Card, CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Progress } from './ui/progress';
+import { Badge } from './ui/badge';
+import { ImageWithFallback } from './figma/ImageWithFallback';
 import type { Course } from '../lib/types';
 
 interface CourseCardProps {
@@ -16,72 +18,92 @@ interface CourseCardProps {
 
 export function CourseCard({ course, progress, onView, onContinue }: CourseCardProps) {
   const { t } = useTranslation();
+
   return (
-    <Card className="hover:shadow-lg transition-shadow flex flex-col">
-      <CardHeader>
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <CardTitle className="line-clamp-1">{course.title}</CardTitle>
-            <CardDescription className="mt-1 line-clamp-2">
-              {course.description}
-            </CardDescription>
+    <Card className="group overflow-hidden hover:shadow-lg transition-all duration-300 flex flex-col">
+      {/* 封面图 */}
+      <div className="relative h-40 bg-gradient-to-br from-primary/10 via-primary/5 to-accent/10 overflow-hidden">
+        {course.thumbnail ? (
+          <ImageWithFallback
+            src={course.thumbnail}
+            alt={course.title}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <BookOpen className="h-12 w-12 text-muted-foreground/30" />
+          </div>
+        )}
+        {/* 进度指示器（封面图上方） */}
+        {progress !== undefined && progress > 0 && progress < 100 && (
+          <div className="absolute bottom-0 inset-x-0 h-1 bg-black/10">
+            <div
+              className="h-full bg-primary transition-all duration-500"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        )}
+        {progress === 100 && (
+          <Badge className="absolute top-2 right-2 bg-green-600 hover:bg-green-600 text-white border-0 text-[10px]">
+            已完成
+          </Badge>
+        )}
+      </div>
+
+      {/* 内容区 */}
+      <CardContent className="flex-1 flex flex-col p-4 pt-3">
+        {/* 标题 */}
+        <h3 className="font-semibold text-base leading-snug line-clamp-1 mb-1">
+          {course.title}
+        </h3>
+
+        {/* 描述 */}
+        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 mb-3 min-h-[2.5em]">
+          {course.description || '暂无描述'}
+        </p>
+
+        {/* 元信息 */}
+        <div className="flex items-center gap-3 text-[11px] text-muted-foreground/70 mb-3">
+          <div className="flex items-center gap-1">
+            <BookOpen className="h-3 w-3" />
+            <span>{course.totalChapters} 章节</span>
+          </div>
+          <div className="w-0.5 h-3 bg-border" />
+          <div className="flex items-center gap-1">
+            <Clock className="h-3 w-3" />
+            <span className="truncate max-w-[80px]">{course.instructor}</span>
           </div>
         </div>
-      </CardHeader>
-      <CardContent className="flex-1 flex flex-col justify-end">
-        <div className="space-y-4">
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
-            <div className="flex items-center gap-1">
-              <Users className="h-4 w-4" />
-              <span>{course.enrolledStudents} 人</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <BookOpen className="h-4 w-4" />
-              <span>{course.totalChapters} 章节</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Clock className="h-4 w-4" />
-              <span>{course.instructor}</span>
-            </div>
-          </div>
 
-          {progress !== undefined && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">{t("dashboard.progress")}</span>
-                <span>{progress}%</span>
-              </div>
-              <Progress value={progress} className="h-2" />
+        {/* 进度条 */}
+        {progress !== undefined && progress > 0 && (
+          <div className="mb-3 space-y-1">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-muted-foreground">{t("dashboard.progress")}</span>
+              <span className="font-medium tabular-nums">{progress}%</span>
             </div>
-          )}
-
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              onClick={() => onView(course.id)}
-            >
-              查看详情
-            </Button>
-            {progress !== undefined && progress > 0 && onContinue && (
-              <Button
-                variant="default"
-                className="flex-1"
-                onClick={() => onContinue(course.id)}
-              >
-                继续学习
-              </Button>
-            )}
-            {progress === 0 && (
-              <Button
-                variant="default"
-                className="flex-1"
-                onClick={() => onView(course.id)}
-              >
-                开始学习
-              </Button>
-            )}
+            <Progress value={progress} className="h-1" />
           </div>
+        )}
+
+        {/* 按钮 */}
+        <div className="mt-auto flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 h-8 text-xs"
+            onClick={() => onView(course.id)}
+          >
+            查看详情
+          </Button>
+          <Button
+            variant="default"
+            size="sm"
+            className="flex-1 h-8 text-xs"
+            onClick={() => progress && progress > 0 ? onContinue?.(course.id) : onView(course.id)}
+          >
+            {progress && progress > 0 ? '继续学习' : '开始学习'}
+          </Button>
         </div>
       </CardContent>
     </Card>
