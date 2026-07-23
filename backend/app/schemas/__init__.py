@@ -60,6 +60,7 @@ class CourseCreate(BaseModel):
     title: str
     description: Optional[str] = None
     cover_url: Optional[str] = None
+    status: Optional[str] = None
 
 
 class CourseUpdate(BaseModel):

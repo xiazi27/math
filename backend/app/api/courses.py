@@ -122,7 +122,7 @@ def create_course(
         description=body.description,
         cover_url=body.cover_url,
         teacher_id=user["sub"],
-        status="draft",
+        status=body.status or "draft",
     )
     db.add(course)
     db.commit()
