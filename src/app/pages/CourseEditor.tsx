@@ -1,6 +1,6 @@
 // 课程编辑器页面 - 创建和编辑课程
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -40,15 +40,40 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   const { t } = useTranslation();
   const isEditMode = !!courseId;
 
-  // 课程基本信息
-  const [title, setTitle] = useState(isEditMode ? '线性代数基础' : '');
-  const [description, setDescription] = useState(
-    isEditMode ? '涵盖向量空间、矩阵运算、特征值与特征向量等核心内容' : ''
-  );
-  const [thumbnail, setThumbnail] = useState<string | undefined>(
-    isEditMode ? 'https://images.unsplash.com/photo-1676302447092-14a103558511?w=400&h=300&fit=crop' : undefined
-  );
-  const [isPublished, setIsPublished] = useState(isEditMode);
+  // ── 课程基本信息 ──
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [thumbnail, setThumbnail] = useState<string | undefined>(undefined);
+  const [isPublished, setIsPublished] = useState(false);
+
+  // ── 编辑模式：从后端加载课程数据 ──
+  useEffect(() => {
+    if (!courseId) return;
+    (async () => {
+      try {
+        const res = await api.get(`/courses/${courseId}`);
+        const c = res.data?.data;
+        if (c) {
+          setTitle(c.title || '');
+          setDescription(c.description || '');
+          setThumbnail(c.cover_url || undefined);
+          setIsPublished(c.status === 'published');
+          // 加载章节
+          if (c.chapters?.length) {
+            setChapters(c.chapters.map((ch: any) => ({
+              id: ch.id,
+              title: ch.title,
+              order: ch.sort_order || 0,
+              content: '',
+              estimatedMinutes: 30,
+            })));
+          }
+        }
+      } catch {
+        // 加载失败时保持空白
+      }
+    })();
+  }, [courseId]);
 
   // 图片上传
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -79,26 +104,7 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   };
 
   // 章节列表
-  const [chapters, setChapters] = useState<Partial<Chapter>[]>(
-    isEditMode
-      ? [
-          {
-            id: 'ch1',
-            title: '第1章：向量与向量空间',
-            order: 1,
-            content: '# 向量与向量空间\n\n## 1.1 向量的基本概念\n\n向量是具有大小和方向的量...',
-            estimatedMinutes: 45,
-          },
-          {
-            id: 'ch2',
-            title: '第2章：矩阵运算',
-            order: 2,
-            content: '# 矩阵运算\n\n## 2.1 矩阵的定义\n\n矩阵是按照长方阵列排列的复数或实数集合...',
-            estimatedMinutes: 60,
-          },
-        ]
-      : []
-  );
+  const [chapters, setChapters] = useState<Partial<Chapter>[]>([]);
 
   const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
   const [showVisualizationDialog, setShowVisualizationDialog] = useState(false);
@@ -112,10 +118,11 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   const [vizLanguage, setVizLanguage] = useState<'python' | 'javascript'>('python');
 
   const handleSave = () => {
-    const courseData: Partial<Course> = {
+    const courseData: any = {
       title,
       description,
       thumbnail,
+      status: isPublished ? 'published' : 'draft',
       totalChapters: chapters.length,
     };
     onSave(courseData);

@@ -46,7 +46,7 @@ import { getCurrentUser, login as authLogin, register as authRegister, logout as
 import { getTheme, toggleTheme as utilToggleTheme, initTheme } from './lib/theme';
 import { mockRAGSearch, mockAIAnswer } from './lib/rag-mock';
 import api from './services/api';
-import type { User } from './lib/types';
+import type { User, Course as CourseType } from './lib/types';
 
 type Route = 
   | '/login'
@@ -82,6 +82,9 @@ export default function App() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // ── 从后端加载的课程数据 ──
+  const [apiCourses, setApiCourses] = useState<CourseType[]>([]);
+
   // 初始化
   useEffect(() => {
     initializeData();
@@ -109,6 +112,34 @@ export default function App() {
       };
     }
   }, []);
+
+  // ── 从后端加载课程 ──
+  const loadApiCourses = async () => {
+    try {
+      const res = await api.get('/courses/', { params: { size: '100' } });
+      const items = res.data?.data || [];
+      setApiCourses(items.map((c: any) => ({
+        id: c.id,
+        title: c.title,
+        description: c.description || '',
+        instructor: c.teacher_name || c.teacher_id || '',
+        thumbnail: c.cover_url || undefined,
+        enrolledStudents: 0,
+        totalChapters: c.chapter_count || 0,
+        createdAt: c.created_at || new Date().toISOString(),
+      } as CourseType)));
+    } catch {
+      // 后端不可用时回落 mock
+      setApiCourses(getCourses());
+    }
+  };
+
+  // 用户登录后加载课程
+  useEffect(() => {
+    if (currentUser) {
+      loadApiCourses();
+    }
+  }, [currentUser]);
 
   // 主题切换
   const handleThemeToggle = () => {
@@ -192,8 +223,7 @@ export default function App() {
 
       case '/dashboard': {
         if (!currentUser) return null;
-        const courses = getCourses();
-        const progressData = courses.map((course) => {
+        const progressData = apiCourses.map((course) => {
           const progress = getUserProgress(currentUser.id, course.id);
           return {
             courseId: course.id,
@@ -206,7 +236,7 @@ export default function App() {
         return (
           <Dashboard
             user={currentUser}
-            enrolledCourses={courses}
+            enrolledCourses={apiCourses}
             progressData={progressData}
             stats={{
               totalNotes: notes.length,
@@ -220,18 +250,17 @@ export default function App() {
 
       case '/courses': {
         if (!currentUser) return null;
-        const courses = getCourses();
-        const progressData = courses.map((course) => {
+        const progressData = apiCourses.map((course) => {
           const progress = getUserProgress(currentUser.id, course.id);
           return {
             courseId: course.id,
             progress: progress?.progressPercentage || 0,
           };
         });
-        
+
         return (
           <Courses
-            courses={courses}
+            courses={apiCourses}
             progressData={progressData}
             userRole={currentUser.role}
             onViewCourse={(courseId) => navigate(`/courses/${courseId}`)}
@@ -244,12 +273,10 @@ export default function App() {
       case '/notes': {
         if (!currentUser) return null;
         const notes = getNotesByUser(currentUser.id);
-        const courses = getCourses();
-        
         return (
           <Notes
             notes={notes}
-            courses={courses}
+            courses={apiCourses}
             onViewNote={(noteId) => toast.info(t('notes.viewDetail'))}
           />
         );
@@ -291,7 +318,7 @@ export default function App() {
         const questions = currentUser.role === 'teacher' 
           ? getQuestions()
           : getQuestions().filter((q) => q.userId === currentUser.id);
-        const courses = getCourses();
+        const courses = apiCourses;
         
         return (
           <QA
@@ -327,7 +354,7 @@ export default function App() {
         }
         
         const users = getUsers();
-        const courses = getCourses();
+        const courses = apiCourses;
         const indexStatus = getIndexStatus();
         
         return (
@@ -424,7 +451,7 @@ export default function App() {
           }
           
           const answers = getAnswersByQuestion(questionId);
-          const courses = getCourses();
+          const courses = apiCourses;
           const course = courses.find((c) => c.id === question.courseId)!;
           
           return (
@@ -496,7 +523,7 @@ export default function App() {
           const labId = currentRoute.split('/')[2];
           const labs = getCodeLabs();
           const labData = labId !== 'new' ? labs.find((l) => l.id === labId) : undefined;
-          const courses = getCourses();
+          const courses = apiCourses;
           
           return (
             <CodeLabEditor
@@ -532,16 +559,23 @@ export default function App() {
               onBack={() => navigate('/courses')}
               onSave={async (courseData) => {
                 try {
+                  const payload = {
+                    title: courseData.title,
+                    description: courseData.description,
+                    cover_url: courseData.thumbnail,
+                    status: courseData.status || 'draft',
+                  };
                   if (courseId === 'new') {
-                    await api.post('/courses/', courseData);
+                    await api.post('/courses/', payload);
                     toast.success('课程创建成功');
                   } else {
-                    await api.put(`/courses/${courseId}`, courseData);
+                    await api.put(`/courses/${courseId}`, payload);
                     toast.success('课程更新成功');
                   }
                 } catch {
                   toast.error(t('common.error'));
                 }
+                await loadApiCourses();
                 navigate('/courses');
               }}
             />
@@ -551,11 +585,10 @@ export default function App() {
         // 处理课程详情页
         if (currentRoute.startsWith('/courses/')) {
           if (!currentUser) return null;
-          
+
           const courseId = currentRoute.replace('/courses/', '');
-          const courses = getCourses();
-          const course = courses.find((c) => c.id === courseId);
-          
+          const course = apiCourses.find((c) => c.id === courseId);
+
           if (!course) {
             toast.error(t('courses.courseNotFound'));
             navigate('/courses');
@@ -663,8 +696,7 @@ export default function App() {
         if (currentRoute.startsWith('/courses/') && currentRoute.endsWith('/knowledge-graph')) {
           if (!currentUser) return null;
           const courseId = currentRoute.split('/')[2];
-          const courses = getCourses();
-          const course = courses.find((c) => c.id === courseId);
+          const course = apiCourses.find((c) => c.id === courseId);
           
           if (!course) {
             toast.error(t('courses.courseNotFound'));
@@ -687,8 +719,7 @@ export default function App() {
         if (currentRoute.startsWith('/courses/') && currentRoute.endsWith('/exercises')) {
           if (!currentUser) return null;
           const courseId = currentRoute.split('/')[2];
-          const courses = getCourses();
-          const course = courses.find((c) => c.id === courseId);
+          const course = apiCourses.find((c) => c.id === courseId);
           
           if (!course) {
             toast.error(t('courses.courseNotFound'));
@@ -921,7 +952,7 @@ export default function App() {
           }
           
           const classId = currentRoute.split('/')[2];
-          const courses = getCourses();
+          const courses = apiCourses;
           const classData = classId !== 'new' ? getClassById(classId) : undefined;
           
           return (
