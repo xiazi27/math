@@ -245,20 +245,35 @@ async def import_members(
     if sno_col == -1:
         sno_col = 0  # 默认学号在第1列
 
-    # 姓名列 = 非 email、非 sno 的列，优先选含中文或长度 2-20 的列
-    for row in rows[:5]:
-        for ci, cell in enumerate(row):
-            if ci == email_col or ci == sno_col:
-                continue
-            s = str(cell).strip() if cell is not None else ''
-            # 跳过纯数字（序号）和 None/空
-            if not s or s == 'None' or s.isdigit():
-                continue
-            if len(s) >= 2 and len(s) <= 20:
-                name_col = ci
-                break
-        if name_col >= 0:
+    # 姓名列 = 非 email、非 sno、且优先选含中文汉字的列
+    # 先找含中文的列（最可能是姓名）
+    for ci in range(max(len(r) for r in rows[:5]) if rows else 0):
+        has_chinese = False
+        for row in rows[:10]:
+            if ci < len(row):
+                s = str(row[ci]).strip() if row[ci] is not None else ''
+                if any('一' <= c <= '鿿' for c in s):
+                    has_chinese = True
+                    break
+        if has_chinese and ci != email_col and ci != sno_col:
+            name_col = ci
             break
+
+    # 如果没找到中文列，退而求其次找非数字且 2-20 字符的列
+    if name_col == -1:
+        for row in rows[:5]:
+            for ci, cell in enumerate(row):
+                if ci == email_col or ci == sno_col:
+                    continue
+                s = str(cell).strip() if cell is not None else ''
+                if not s or s == 'None' or s.isdigit() or any(c.isdigit() for c in s):
+                    continue
+                if len(s) >= 2 and len(s) <= 20:
+                    name_col = ci
+                    break
+            if name_col >= 0:
+                break
+
     if name_col == -1:
         name_col = 1  # 默认姓名在第2列
 
@@ -280,14 +295,18 @@ async def import_members(
         # 清理 XLSX 数字（2024001.0 → 2024001）
         if student_number.endswith('.0') and student_number[:-2].isdigit():
             student_number = student_number[:-2]
-        if name in ('None', ''):
+        if name in ('None', '', ' '):
             name = ''
         if email in ('None', '', ' '):
             email = ''
 
-        # 无邮箱列时，用学号生成邮箱
+        # 跳过无姓名或无学号的行
+        if not name or not student_number:
+            continue
+
+        # 无邮箱列时，用学号+@czu.cn 生成邮箱
         if not has_email_column and student_number:
-            email = f'student_{student_number}@school.edu.cn'
+            email = f'{student_number}@czu.cn'
 
         # 跳过无效行
         if not email or '@' not in email:
