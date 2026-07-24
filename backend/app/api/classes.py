@@ -229,40 +229,70 @@ async def import_members(
         if any(h in header for h in ['姓名', '邮箱', '学号', 'email', 'name']):
             rows = rows[1:]
 
-    # 智能列检测：扫描前5行找邮箱列(含@)、学号列(≥5位纯数字)、姓名列(其余)
-    sample_rows = [r for r in rows if len(r) >= 2][:5]
-    email_col = 2  # 默认假设邮箱在第3列
-    name_col = 1   # 默认姓名在第2列
-    sno_col = 0    # 默认学号在第1列
+    # 智能列检测：扫描前5行数据行来找 email / 学号 / 姓名 列
+    email_col = -1
+    sno_col = -1
+    name_col = -1
 
-    for row in sample_rows:
+    for row in rows[:10]:
         for ci, cell in enumerate(row):
-            s = str(cell).strip()
+            s = str(cell).strip() if cell is not None else ''
             if '@' in s and '.' in s:
                 email_col = ci
-
-    for row in sample_rows:
-        for ci, cell in enumerate(row):
-            s = str(cell).strip()
-            if s.isdigit() and len(s) >= 5 and ci != email_col:
+            if s.isdigit() and len(s) >= 5:
                 sno_col = ci
+
+    # fallback：如果没找到 email 列，默认为最后发现的非空列
+    if email_col == -1:
+        # 有的文件邮箱列在 colspan 里或格式异常
+        # 遍历找任意含 @ 的列
+        for row in rows[:20]:
+            for ci, cell in enumerate(row):
+                s = str(cell).strip() if cell is not None else ''
+                if '@' in s:
+                    email_col = ci
+                    break
+            if email_col >= 0:
                 break
 
-    # 姓名列 = 非邮箱、非学号、长度2-20的列
-    used = {email_col, sno_col}
-    for row in sample_rows:
+    if email_col == -1:
+        email_col = 2  # 最终默认邮箱在第3列
+
+    if sno_col == -1:
+        sno_col = 0  # 默认学号在第1列
+
+    # 姓名列 = 非email、非sno的第一个非空列
+    for row in rows[:5]:
         for ci, cell in enumerate(row):
-            s = str(cell).strip()
-            if ci not in used and 2 <= len(s) <= 20:
+            s = str(cell).strip() if cell is not None else ''
+            if ci != email_col and ci != sno_col and s and s != 'None':
                 name_col = ci
                 break
+        if name_col >= 0:
+            break
+    if name_col == -1:
+        name_col = 1  # 默认姓名在第2列
+
+    # 调试信息：记录前3行的检测结果
+    debug_samples = []
+    for i, row in enumerate(rows[:3]):
+        cells = [str(row[ci]).strip()[:25] if ci < len(row) and row[ci] is not None else '' for ci in range(min(4, len(row)))]
+        debug_samples.append(f"row{i}: {cells}")
 
     for row in rows:
         if len(row) <= max(email_col, name_col, sno_col):
             continue
-        student_number = str(row[sno_col]).strip() if sno_col < len(row) else ''
-        name = str(row[name_col]).strip() if name_col < len(row) else ''
-        email = str(row[email_col]).strip() if email_col < len(row) else ''
+        student_number = str(row[sno_col]).strip() if sno_col < len(row) and row[sno_col] is not None else ''
+        name = str(row[name_col]).strip() if name_col < len(row) and row[name_col] is not None else ''
+        email = str(row[email_col]).strip() if email_col < len(row) and row[email_col] is not None else ''
+
+        # 清理 XLSX 数字（2024001.0 → 2024001）
+        if student_number.endswith('.0') and student_number[:-2].isdigit():
+            student_number = student_number[:-2]
+        if name in ('None', ''):
+            name = ''
+        if email in ('None', ''):
+            email = ''
 
         # 跳过无效行
         if not email or '@' not in email:
@@ -316,4 +346,5 @@ async def import_members(
     return {"code": 0, "message": msg, "data": {
         **result.dict(),
         "columns_detected": f"姓名列#{name_col}, 学号列#{sno_col}, 邮箱列#{email_col}",
+        "debug_samples": debug_samples,
     }}
