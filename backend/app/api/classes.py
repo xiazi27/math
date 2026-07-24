@@ -174,6 +174,7 @@ class ImportResult(BaseModel):
     created_users: int = 0
     imported: int = 0
     skipped: int = 0
+    invalid: int = 0
     errors: list[str] = []
 
 
@@ -218,17 +219,54 @@ async def import_members(
 
     result = ImportResult()
 
-    for row in rows:
-        if len(row) < 3:
-            continue
-        student_number = row[0].strip()
-        name = row[1].strip()
-        email = row[2].strip()
+    if not rows:
+        return {"code": 0, "message": "文件为空", "data": result.dict()}
 
-        # 跳过标题行
-        if not email or "@" not in email:
-            if "学号" in student_number or "姓名" in name or "邮箱" in email:
-                continue
+    # 跳过标题行
+    first = rows[0]
+    if len(first) >= 2 and all('@' not in str(c) for c in first[:6]):
+        header = ''.join(str(c).lower() for c in first)
+        if any(h in header for h in ['姓名', '邮箱', '学号', 'email', 'name']):
+            rows = rows[1:]
+
+    # 智能列检测：扫描前5行找邮箱列(含@)、学号列(≥5位纯数字)、姓名列(其余)
+    sample_rows = [r for r in rows if len(r) >= 2][:5]
+    email_col = 2  # 默认假设邮箱在第3列
+    name_col = 1   # 默认姓名在第2列
+    sno_col = 0    # 默认学号在第1列
+
+    for row in sample_rows:
+        for ci, cell in enumerate(row):
+            s = str(cell).strip()
+            if '@' in s and '.' in s:
+                email_col = ci
+
+    for row in sample_rows:
+        for ci, cell in enumerate(row):
+            s = str(cell).strip()
+            if s.isdigit() and len(s) >= 5 and ci != email_col:
+                sno_col = ci
+                break
+
+    # 姓名列 = 非邮箱、非学号、长度2-20的列
+    used = {email_col, sno_col}
+    for row in sample_rows:
+        for ci, cell in enumerate(row):
+            s = str(cell).strip()
+            if ci not in used and 2 <= len(s) <= 20:
+                name_col = ci
+                break
+
+    for row in rows:
+        if len(row) <= max(email_col, name_col, sno_col):
+            continue
+        student_number = str(row[sno_col]).strip() if sno_col < len(row) else ''
+        name = str(row[name_col]).strip() if name_col < len(row) else ''
+        email = str(row[email_col]).strip() if email_col < len(row) else ''
+
+        # 跳过无效行
+        if not email or '@' not in email:
+            result.invalid += 1
             continue
 
         result.total += 1
@@ -270,4 +308,12 @@ async def import_members(
         result.imported += 1
 
     db.commit()
-    return {"code": 0, "message": f"导入完成: {result.imported} 人, 新建账号 {result.created_users} 个", "data": result.dict()}
+    msg = f"导入 {result.imported} 人, 新建 {result.created_users} 个账号"
+    if result.invalid > 0:
+        msg += f", 跳过 {result.invalid} 行无效数据"
+    if result.skipped > 0:
+        msg += f", {result.skipped} 人已存在"
+    return {"code": 0, "message": msg, "data": {
+        **result.dict(),
+        "columns_detected": f"姓名列#{name_col}, 学号列#{sno_col}, 邮箱列#{email_col}",
+    }}

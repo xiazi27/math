@@ -51,7 +51,7 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
 
   // ── CSV 导入 ──
   const [importResult, setImportResult] = useState<{
-    total: number; imported: number; created_users: number; skipped: number;
+    total: number; imported: number; created_users: number; skipped: number; invalid: number; columns_detected?: string;
   } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -242,7 +242,9 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
                   <span>总计: {importResult.total} 条</span>
                   <span>成功导入: {importResult.imported} 人</span>
                   <span>新建账号: {importResult.created_users} 个</span>
-                  <span>跳过(重复): {importResult.skipped} 人</span>
+                  {importResult.skipped > 0 && <span>跳过(重复): {importResult.skipped} 人</span>}
+                  {importResult.invalid > 0 && <span className="text-red-600">无效行: {importResult.invalid}</span>}
+                  {importResult.columns_detected && <span className="col-span-2 text-[10px] opacity-60">{importResult.columns_detected}</span>}
                 </div>
               </div>
             )}
