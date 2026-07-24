@@ -60,8 +60,12 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
     (async () => {
       try {
         const res = await api.get('/courses/', { params: { size: '200' } });
-        setCourses(res.data?.data || []);
-      } catch { /* ignore */ }
+        const items = res.data?.data || [];
+        console.log('[ClassEditor] loaded courses:', items.length);
+        setCourses(items);
+      } catch (e) {
+        console.error('[ClassEditor] load courses failed:', e);
+      }
     })();
   }, []);
 
@@ -89,6 +93,7 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
     setSaving(true);
     try {
       const payload = { name, description, course_id: courseId || null, semester };
+      console.log('[ClassEditor] saving:', isEditMode ? 'update' : 'create', payload, 'courseId state:', courseId);
       if (isEditMode) {
         await api.put(`/classes/${classId}`, payload);
         toast.success('班级更新成功');
