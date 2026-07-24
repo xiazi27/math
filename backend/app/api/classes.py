@@ -1,62 +1,255 @@
 """
 班级管理路由 — /api/v1/classes
 """
-from fastapi import APIRouter, Depends
+import csv
+import io
+from fastapi import APIRouter, Depends, Query, UploadFile, File
+from sqlalchemy.orm import Session
+from pydantic import BaseModel
+from app.database import get_db
+from app.models import Class, ClassMember, User, Course
 from app.schemas import ClassCreate
 from app.middleware.auth import get_current_user, require_role
+from app.services.auth_service import hash_password
 
 router = APIRouter(prefix="/api/v1/classes", tags=["classes"])
 
 
+def _class_out(cls) -> dict:
+    return {
+        "id": cls.id,
+        "name": cls.name,
+        "description": cls.description,
+        "teacher_id": cls.teacher_id,
+        "course_id": cls.course_id,
+        "semester": cls.semester,
+        "created_at": cls.created_at.isoformat() if cls.created_at else None,
+        "updated_at": cls.updated_at.isoformat() if cls.updated_at else None,
+    }
+
+
+# ── 班级 CRUD ──
+
 @router.get("/")
-def list_classes(user: dict = Depends(get_current_user)):
-    """班级列表（教师看自己班，管理员看全部）"""
-    pass
+def list_classes(
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """班级列表"""
+    if user.get("role") == "admin":
+        classes = db.query(Class).order_by(Class.created_at.desc()).all()
+    else:
+        classes = db.query(Class).filter(Class.teacher_id == user["sub"]).order_by(Class.created_at.desc()).all()
+
+    result = []
+    for cls in classes:
+        teacher = db.query(User).filter(User.id == cls.teacher_id).first()
+        course = db.query(Course).filter(Course.id == cls.course_id).first() if cls.course_id else None
+        member_count = db.query(ClassMember).filter(ClassMember.class_id == cls.id).count()
+        item = _class_out(cls)
+        item["teacher_name"] = teacher.name if teacher else ""
+        item["course_name"] = course.title if course else ""
+        item["student_count"] = member_count
+        result.append(item)
+
+    return {"code": 0, "data": result}
 
 
 @router.post("/")
-def create_class(body: ClassCreate, user: dict = Depends(require_role("teacher", "admin"))):
+def create_class(
+    body: ClassCreate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
     """创建班级"""
-    pass
+    cls = Class(
+        name=body.name,
+        description=body.description,
+        teacher_id=user["sub"],
+        course_id=body.course_id or None,
+        semester=body.semester,
+    )
+    db.add(cls)
+    db.commit()
+    db.refresh(cls)
+    return {"code": 0, "message": "班级创建成功", "data": _class_out(cls)}
 
 
 @router.get("/{class_id}")
-def get_class(class_id: str):
-    """班级详情（名称+成员列表+搜索）"""
-    pass
+def get_class(
+    class_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(get_current_user),
+):
+    """班级详情 + 成员列表"""
+    cls = db.query(Class).filter(Class.id == class_id).first()
+    if not cls:
+        return {"code": 1004, "message": "班级不存在", "data": None}
+
+    teacher = db.query(User).filter(User.id == cls.teacher_id).first()
+    course = db.query(Course).filter(Course.id == cls.course_id).first() if cls.course_id else None
+
+    members = db.query(ClassMember).filter(ClassMember.class_id == class_id).all()
+    member_list = []
+    for m in members:
+        u = db.query(User).filter(User.id == m.user_id).first()
+        member_list.append({
+            "id": m.id,
+            "class_id": m.class_id,
+            "user_id": m.user_id,
+            "user_name": u.name if u else "",
+            "user_email": u.email if u else "",
+            "student_number": m.student_number,
+            "status": m.status,
+            "joined_at": m.joined_at.isoformat() if m.joined_at else None,
+        })
+
+    result = _class_out(cls)
+    result["teacher_name"] = teacher.name if teacher else ""
+    result["course_name"] = course.title if course else ""
+    result["student_count"] = len(member_list)
+    result["members"] = member_list
+    return {"code": 0, "data": result}
 
 
 @router.put("/{class_id}")
-def update_class(class_id: str, user: dict = Depends(require_role("teacher", "admin"))):
+def update_class(
+    class_id: str,
+    body: ClassCreate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
     """编辑班级"""
-    pass
+    cls = db.query(Class).filter(Class.id == class_id).first()
+    if not cls:
+        return {"code": 1004, "message": "班级不存在", "data": None}
+
+    cls.name = body.name
+    cls.description = body.description
+    cls.course_id = body.course_id or None
+    cls.semester = body.semester
+    db.commit()
+    db.refresh(cls)
+    return {"code": 0, "message": "班级更新成功", "data": _class_out(cls)}
 
 
 @router.delete("/{class_id}")
-def delete_class(class_id: str, user: dict = Depends(require_role("admin"))):
+def delete_class(
+    class_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("admin")),
+):
     """删除班级"""
-    pass
+    cls = db.query(Class).filter(Class.id == class_id).first()
+    if not cls:
+        return {"code": 1004, "message": "班级不存在", "data": None}
+    db.delete(cls)
+    db.commit()
+    return {"code": 0, "message": "班级已删除"}
 
 
-@router.post("/{class_id}/members")
-def add_member(class_id: str, user: dict = Depends(require_role("teacher", "admin"))):
-    """添加成员"""
-    pass
+# ── 成员管理 ──
 
-
-@router.delete("/{class_id}/members/{user_id}")
-def remove_member(class_id: str, user_id: str, user: dict = Depends(require_role("teacher", "admin"))):
+@router.delete("/{class_id}/members/{member_id}")
+def remove_member(
+    class_id: str,
+    member_id: str,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
     """移除成员"""
-    pass
+    member = db.query(ClassMember).filter(ClassMember.id == member_id, ClassMember.class_id == class_id).first()
+    if not member:
+        return {"code": 1004, "message": "成员不存在", "data": None}
+    db.delete(member)
+    db.commit()
+    return {"code": 0, "message": "成员已移除"}
+
+
+# ── CSV 批量导入 ──
+
+class ImportResult(BaseModel):
+    total: int = 0
+    created_users: int = 0
+    imported: int = 0
+    skipped: int = 0
+    errors: list[str] = []
 
 
 @router.post("/{class_id}/import")
-def import_members(class_id: str, user: dict = Depends(require_role("teacher", "admin"))):
-    """模板导入成员 (CSV/Excel)"""
-    pass
+async def import_members(
+    class_id: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
+    """CSV 批量导入学生成员
 
+    格式要求: 学号,姓名,邮箱
+    第一行如果是标题头（包含 "学号" / "姓名" / "邮箱" 关键词）会自动跳过
+    用户不存在时自动创建账号（密码 123456，角色 student）
+    """
+    cls = db.query(Class).filter(Class.id == class_id).first()
+    if not cls:
+        return {"code": 1004, "message": "班级不存在", "data": None}
 
-@router.get("/{class_id}/export")
-def export_members(class_id: str, user: dict = Depends(require_role("teacher", "admin"))):
-    """模板导出成员列表"""
-    pass
+    content = await file.read()
+    text = content.decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text))
+
+    result = ImportResult()
+    rows = list(reader)
+
+    for row in rows:
+        if len(row) < 3:
+            continue
+        student_number = row[0].strip()
+        name = row[1].strip()
+        email = row[2].strip()
+
+        # 跳过标题行
+        if not email or "@" not in email:
+            if "学号" in student_number or "姓名" in name or "邮箱" in email:
+                continue
+            continue
+
+        result.total += 1
+
+        # 查找或创建用户
+        u = db.query(User).filter(User.email == email).first()
+        if not u:
+            try:
+                u = User(
+                    email=email,
+                    name=name,
+                    password_hash=hash_password("123456"),
+                    role="student",
+                )
+                db.add(u)
+                db.flush()
+                result.created_users += 1
+            except Exception as e:
+                result.errors.append(f"创建用户 {email} 失败: {str(e)}")
+                continue
+
+        # 检查是否已是班级成员
+        existing = db.query(ClassMember).filter(
+            ClassMember.class_id == class_id,
+            ClassMember.user_id == u.id,
+        ).first()
+        if existing:
+            result.skipped += 1
+            continue
+
+        # 添加成员
+        member = ClassMember(
+            class_id=class_id,
+            user_id=u.id,
+            student_number=student_number,
+            status="active",
+        )
+        db.add(member)
+        result.imported += 1
+
+    db.commit()
+    return {"code": 0, "message": f"导入完成: {result.imported} 人, 新建账号 {result.created_users} 个", "data": result.dict()}

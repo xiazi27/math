@@ -1,25 +1,41 @@
-// 班级管理页面 - 班级列表
+// 班级管理页面 - 从 API 加载班级列表
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Users, BookOpen, Calendar, Search } from 'lucide-react';
+import { Plus, Users, BookOpen, Calendar, Search, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Badge } from '../components/ui/badge';
 import { EmptyState } from '../components/EmptyState';
-import type { Class, UserRole } from '../lib/types';
+import { toast } from 'sonner';
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader,
+  DialogTitle, DialogFooter,
+} from '../components/ui/dialog';
+import api from '../services/api';
+
+interface ClassInfo {
+  id: string;
+  name: string;
+  description: string;
+  teacher_id: string;
+  teacher_name: string;
+  course_id: string | null;
+  course_name: string;
+  semester: string;
+  student_count: number;
+  created_at: string;
+}
 
 interface ClassManagementProps {
-  classes: Class[];
-  userRole: UserRole;
+  userRole: string;
   userId: string;
   onViewClass: (classId: string) => void;
   onCreateClass?: () => void;
 }
 
 export function ClassManagement({
-  classes,
   userRole,
   userId,
   onViewClass,
@@ -27,27 +43,51 @@ export function ClassManagement({
 }: ClassManagementProps) {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
+  const [classes, setClasses] = useState<ClassInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<ClassInfo | null>(null);
 
-  // 过滤班级列表
-  const filteredClasses = classes.filter((cls) => {
-    const query = searchQuery.toLowerCase();
+  const loadClasses = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get('/classes/');
+      setClasses(res.data?.data || []);
+    } catch {
+      setClasses([]);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => { loadClasses(); }, []);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await api.delete(`/classes/${deleteTarget.id}`);
+      toast.success('班级已删除');
+      setDeleteTarget(null);
+      loadClasses();
+    } catch {
+      toast.error('删除失败');
+    }
+  };
+
+  const filtered = classes.filter((cls) => {
+    const q = searchQuery.toLowerCase();
     return (
-      cls.name.toLowerCase().includes(query) ||
-      cls.description.toLowerCase().includes(query) ||
-      cls.courseName?.toLowerCase().includes(query) ||
-      cls.semester.toLowerCase().includes(query)
+      cls.name.toLowerCase().includes(q) ||
+      (cls.description || '').toLowerCase().includes(q) ||
+      (cls.course_name || '').toLowerCase().includes(q) ||
+      cls.semester.toLowerCase().includes(q)
     );
   });
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl mb-2">{t("classes.title")}</h1>
-          <p className="text-muted-foreground">
-            管理您的班级和学生信息
-          </p>
+          <p className="text-muted-foreground">管理您的班级和学生信息</p>
         </div>
         {(userRole === 'teacher' || userRole === 'admin') && onCreateClass && (
           <Button onClick={onCreateClass} className="self-start w-full sm:w-auto">
@@ -57,11 +97,9 @@ export function ClassManagement({
         )}
       </div>
 
-      {/* 搜索栏 */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          type="search"
           placeholder="搜索班级名称、课程、学期..."
           className="pl-9"
           value={searchQuery}
@@ -69,8 +107,9 @@ export function ClassManagement({
         />
       </div>
 
-      {/* 班级列表 */}
-      {filteredClasses.length === 0 ? (
+      {loading ? (
+        <div className="text-center py-12 text-muted-foreground">加载中...</div>
+      ) : filtered.length === 0 ? (
         <EmptyState
           icon={Users}
           title={searchQuery ? '未找到匹配的班级' : t('classes.noClasses')}
@@ -78,7 +117,7 @@ export function ClassManagement({
         />
       ) : (
         <div className="grid gap-4 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredClasses.map((cls) => (
+          {filtered.map((cls) => (
             <Card
               key={cls.id}
               className="cursor-pointer hover:shadow-md transition-all"
@@ -87,49 +126,61 @@ export function ClassManagement({
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-2">
                   <CardTitle className="text-lg line-clamp-1">{cls.name}</CardTitle>
-                  <Badge variant="secondary" className="shrink-0">{cls.semester}</Badge>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Badge variant="secondary">{cls.semester || '未设置'}</Badge>
+                    {userRole === 'admin' && (
+                      <Button
+                        variant="ghost" size="icon" className="h-6 w-6"
+                        onClick={(e) => { e.stopPropagation(); setDeleteTarget(cls); }}
+                      >
+                        <Trash2 className="h-3 w-3 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground line-clamp-2">
                   {cls.description}
                 </p>
-
                 <div className="space-y-2">
-                  {cls.courseName && (
+                  {cls.course_name && (
                     <div className="flex items-center gap-2 text-sm">
                       <BookOpen className="h-4 w-4 text-muted-foreground shrink-0" />
-                      <span className="text-muted-foreground truncate">{cls.courseName}</span>
+                      <span className="text-muted-foreground truncate">{cls.course_name}</span>
                     </div>
                   )}
-
                   <div className="flex items-center gap-2 text-sm">
                     <Users className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <span className="text-muted-foreground">
-                      {cls.studentCount} 名学生
-                    </span>
+                    <span className="text-muted-foreground">{cls.student_count} 名学生</span>
                   </div>
-
                   <div className="flex items-center gap-2 text-sm">
                     <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <span className="text-muted-foreground">
-                      创建于 {new Date(cls.createdAt).toLocaleDateString('zh-CN')}
+                    <span className="text-muted-foreground truncate">
+                      教师：{cls.teacher_name || '未分配'}
                     </span>
                   </div>
                 </div>
-
-                {cls.teacherName && (
-                  <div className="pt-2 border-t">
-                    <p className="text-sm text-muted-foreground truncate">
-                      任课教师：{cls.teacherName}
-                    </p>
-                  </div>
-                )}
               </CardContent>
             </Card>
           ))}
         </div>
       )}
+
+      <Dialog open={!!deleteTarget} onOpenChange={(v) => { if (!v) setDeleteTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>确认删除班级</DialogTitle>
+            <DialogDescription>
+              确定要删除「{deleteTarget?.name}」吗？此操作不可撤销。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>取消</Button>
+            <Button variant="destructive" onClick={handleDelete}>确认删除</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -948,12 +948,8 @@ export default function App() {
             navigate('/dashboard');
             return null;
           }
-          
-          const classes = getClasses();
-          
           return (
             <ClassManagement
-              classes={classes}
               userRole={currentUser.role}
               userId={currentUser.id}
               onViewClass={(classId) => navigate(`/classes/${classId}`)}
@@ -961,7 +957,7 @@ export default function App() {
             />
           );
         }
-        
+
         // 班级编辑器
         if (currentRoute.endsWith('/edit') && currentRoute.startsWith('/classes/')) {
           if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
@@ -969,63 +965,27 @@ export default function App() {
             navigate('/classes');
             return null;
           }
-          
           const classId = currentRoute.split('/')[2];
-          const courses = apiCourses;
-          const classData = classId !== 'new' ? getClassById(classId) : undefined;
-          
           return (
             <ClassEditor
               classId={classId !== 'new' ? classId : undefined}
-              classData={classData}
-              courses={courses}
               onBack={() => navigate('/classes')}
-              onSave={(classDataToSave) => {
-                if (classId === 'new') {
-                  // 创建新班级的逻辑会在ClassEditor中处理
-                  toast.success(t('classes.classCreated'));
-                } else {
-                  // 更新班级的逻辑
-                  toast.success(t('classes.classUpdated'));
-                }
-                navigate('/classes');
-              }}
+              onSave={() => navigate('/classes')}
             />
           );
         }
-        
+
         if (currentRoute.startsWith('/classes/')) {
           if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin')) {
             toast.error('无权访问此页面');
             navigate('/dashboard');
             return null;
           }
-          
           const classId = currentRoute.split('/')[2];
-          const classInfo = getClassById(classId);
-          
-          if (!classInfo) {
-            toast.error('班级不存在');
-            navigate('/classes');
-            return null;
-          }
-          
-          const members = getClassMembersByClass(classId);
-          
           return (
             <ClassDetail
-              classInfo={classInfo}
-              members={members}
+              classId={classId}
               onBack={() => navigate('/classes')}
-              onViewMember={(userId) => navigate('/profile')}
-              onImportMembers={() => toast.info('批量导入功能（原型占位）')}
-              onExportMembers={() => {}}
-              onAddMember={() => toast.info('添加成员功能（原型占位）')}
-              onRemoveMember={(memberId) => {
-                deleteClassMember(memberId);
-                toast.success(t('classes.memberRemoved'));
-                window.location.reload();
-              }}
             />
           );
         }
