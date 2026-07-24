@@ -245,11 +245,16 @@ async def import_members(
     if sno_col == -1:
         sno_col = 0  # 默认学号在第1列
 
-    # 姓名列 = 非 email、非 sno、非空的第一列
+    # 姓名列 = 非 email、非 sno 的列，优先选含中文或长度 2-20 的列
     for row in rows[:5]:
         for ci, cell in enumerate(row):
+            if ci == email_col or ci == sno_col:
+                continue
             s = str(cell).strip() if cell is not None else ''
-            if ci != email_col and ci != sno_col and s and s != 'None':
+            # 跳过纯数字（序号）和 None/空
+            if not s or s == 'None' or s.isdigit():
+                continue
+            if len(s) >= 2 and len(s) <= 20:
                 name_col = ci
                 break
         if name_col >= 0:
