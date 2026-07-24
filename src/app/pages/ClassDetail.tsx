@@ -146,7 +146,7 @@ export function ClassDetail({ classId, onBack }: ClassDetailProps) {
 
   return (
     <div className="space-y-6">
-      <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleCSVImport} />
+      <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleCSVImport} />
 
       <div>
         <Button variant="ghost" onClick={onBack} className="mb-4">

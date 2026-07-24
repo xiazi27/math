@@ -3,6 +3,7 @@
 """
 import csv
 import io
+import openpyxl
 from fastapi import APIRouter, Depends, Query, UploadFile, File
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -166,7 +167,7 @@ def remove_member(
     return {"code": 0, "message": "成员已移除"}
 
 
-# ── CSV 批量导入 ──
+# ── CSV/XLSX 批量导入 ──
 
 class ImportResult(BaseModel):
     total: int = 0
@@ -176,6 +177,25 @@ class ImportResult(BaseModel):
     errors: list[str] = []
 
 
+def _parse_rows(content: bytes, filename: str) -> list[list[str]]:
+    """根据文件扩展名解析 CSV 或 XLSX，返回 rows 列表"""
+    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
+
+    if ext == 'xlsx':
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
+        ws = wb.active
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            rows.append([str(c).strip() if c is not None else '' for c in row])
+        wb.close()
+        return rows
+
+    # 默认为 CSV
+    text = content.decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text))
+    return list(reader)
+
+
 @router.post("/{class_id}/import")
 async def import_members(
     class_id: str,
@@ -183,10 +203,10 @@ async def import_members(
     db: Session = Depends(get_db),
     user: dict = Depends(require_role("teacher", "admin")),
 ):
-    """CSV 批量导入学生成员
+    """CSV/XLSX 批量导入学生成员
 
-    格式要求: 学号,姓名,邮箱
-    第一行如果是标题头（包含 "学号" / "姓名" / "邮箱" 关键词）会自动跳过
+    格式要求: 学号, 姓名, 邮箱（三列）
+    第一行如果是标题头自动跳过
     用户不存在时自动创建账号（密码 123456，角色 student）
     """
     cls = db.query(Class).filter(Class.id == class_id).first()
@@ -194,11 +214,9 @@ async def import_members(
         return {"code": 1004, "message": "班级不存在", "data": None}
 
     content = await file.read()
-    text = content.decode("utf-8-sig")
-    reader = csv.reader(io.StringIO(text))
+    rows = _parse_rows(content, file.filename or '')
 
     result = ImportResult()
-    rows = list(reader)
 
     for row in rows:
         if len(row) < 3:

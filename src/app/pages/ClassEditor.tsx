@@ -229,7 +229,7 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
               <Button variant="outline" onClick={() => fileRef.current?.click()}>
                 <Upload className="mr-2 h-4 w-4" />导入学生名单
               </Button>
-              <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={handleCSVImport} />
+              <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleCSVImport} />
             </div>
 
             {importResult && (
