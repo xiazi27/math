@@ -222,7 +222,7 @@ def follow_up(
 # ── AI 提问 ──
 
 @router.post("/ai/ask")
-def ai_ask(
+async def ai_ask(
     body: AIAskBody,
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
