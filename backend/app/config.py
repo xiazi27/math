@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     # — LLM —
     LLM_API_KEY: Optional[str] = None
+    LLM_BASE_URL: str = "https://api.openai.com/v1"
+    LLM_MODEL: str = "gpt-4o"
     LLM_PROVIDER: str = "openai"
 
     # — Lean —

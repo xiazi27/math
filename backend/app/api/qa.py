@@ -256,7 +256,7 @@ def ai_ask(
     user_prompt = f"学生的问题：{body.question}{quoted_block}"
 
     try:
-        ai_reply = chat_completion(system_prompt, user_prompt)
+        ai_reply = await chat_completion(system_prompt, user_prompt)
     except Exception as e:
         ai_reply = f"AI 服务暂时不可用：{str(e)}"
 
