@@ -77,10 +77,16 @@ export function CourseDetailView({
     estimatedMinutes: 30,
   }));
 
-  // Fallback: 如果 API 没返回章节，尝试 localStorage
+  // Fallback
   const chapters = apiChapters.length > 0 ? apiChapters : getChaptersByCourse(courseId);
   const progress = getUserProgress(currentUser.id, courseId);
   const questions = getQuestions().filter((q) => q.courseId === courseId);
+
+  // Find first section ID for the current chapter (used by QuestionDrawer)
+  const currentChapterSections = currentChapterId
+    ? (courseDetail?.chapters || []).find((ch: any) => ch.id === currentChapterId)?.sections
+    : null;
+  const firstSectionId = currentChapterSections?.length > 0 ? currentChapterSections[0].id : undefined;
 
   return (
     <CourseDetail
@@ -98,6 +104,7 @@ export function CourseDetailView({
       currentChapterId={currentChapterId}
       progress={progress?.progressPercentage || 0}
       questions={questions}
+      sectionId={firstSectionId}
       onBack={() => navigate('/courses')}
       onSelectChapter={(chapterId) => {
         setCurrentChapterId(chapterId);

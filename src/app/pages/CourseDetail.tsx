@@ -1,6 +1,6 @@
 // 课程详情页面
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -12,7 +12,10 @@ import {
   ArrowLeft, ChevronLeft, ChevronRight, BookmarkPlus,
   Network, FileText, BookOpen, CheckCircle2, Circle,
   ChevronDown, ChevronUp, Copy, Check, Code2,
+  MessageCircle,
 } from 'lucide-react';
+import { SelectionToolbar } from '../components/SelectionToolbar';
+import { QuestionDrawer } from '../components/QuestionDrawer';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
@@ -37,6 +40,7 @@ interface CourseDetailProps {
   onAskTeacher: (question: string) => void;
   onNavigateToKnowledgeGraph?: () => void;
   onNavigateToExercises?: () => void;
+  sectionId?: string;
 }
 
 export function CourseDetail({
@@ -54,10 +58,29 @@ export function CourseDetail({
   onAskTeacher,
   onNavigateToKnowledgeGraph,
   onNavigateToExercises,
+  sectionId,
 }: CourseDetailProps) {
   const { t } = useTranslation();
   const currentIdx = chapters.findIndex((ch) => ch.id === currentChapterId);
   const viewingChapter = currentIdx >= 0 ? chapters[currentIdx] : null;
+
+  // ── 提问抽屉 ──
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerQuotedText, setDrawerQuotedText] = useState('');
+  const [drawerTab, setDrawerTab] = useState<'ai' | 'teacher'>('ai');
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  const handleSelectionAskAI = (text: string) => {
+    setDrawerQuotedText(text);
+    setDrawerTab('ai');
+    setDrawerOpen(true);
+  };
+
+  const handleSelectionAskTeacher = (text: string) => {
+    setDrawerQuotedText(text);
+    setDrawerTab('teacher');
+    setDrawerOpen(true);
+  };
 
   const handleSelectChapter = (chapterId: string) => {
     onSelectChapter(chapterId);
@@ -379,6 +402,10 @@ export function CourseDetail({
                       <CardTitle className="text-lg">{viewingChapter.title}</CardTitle>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <Button variant="outline" size="sm" onClick={() => setDrawerOpen(true)}>
+                        <MessageCircle className="h-3.5 w-3.5 sm:mr-1.5" />
+                        <span className="hidden sm:inline text-xs">提问</span>
+                      </Button>
                       <Button variant="outline" size="sm" onClick={handleAddNote}>
                         <BookmarkPlus className="h-3.5 w-3.5 sm:mr-1.5" />
                         <span className="hidden sm:inline text-xs">{t("courses.addNote")}</span>
@@ -396,8 +423,13 @@ export function CourseDetail({
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent ref={contentRef}>
                   {renderContent(viewingChapter.content)}
+                  <SelectionToolbar
+                    containerRef={contentRef}
+                    onAskAI={handleSelectionAskAI}
+                    onAskTeacher={handleSelectionAskTeacher}
+                  />
                 </CardContent>
               </Card>
 
@@ -446,6 +478,16 @@ export function CourseDetail({
           )}
         </div>
       </div>
+
+      {/* 提问抽屉 */}
+      <QuestionDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        sectionId={sectionId || (viewingChapter?.id || '')}
+        courseId={course.id}
+        defaultQuotedText={drawerQuotedText}
+        defaultTab={drawerTab}
+      />
     </div>
   );
 }
