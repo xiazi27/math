@@ -12,6 +12,7 @@ import {
   updateProgress, addNote, addQuestion,
 } from '../lib/storage';
 import { mockRAGSearch, mockAIAnswer } from '../lib/rag-mock';
+import api from '../services/api';
 import type { User, Course as CourseType, Chapter } from '../lib/types';
 
 interface CourseDetailViewProps {
@@ -37,12 +38,22 @@ export function CourseDetailView({
 }: CourseDetailViewProps) {
   const [loaded, setLoaded] = useState(false);
   const [currentChapterId, setCurrentChapterId] = useState<string | undefined>(undefined);
+  const [classId, setClassId] = useState<string | undefined>(undefined);
 
   // 路由切换时加载详情
   useEffect(() => {
     setLoaded(false);
     loadCourseDetail(courseId).then(() => setLoaded(true));
     setCurrentChapterId(undefined);
+  }, [courseId]);
+
+  // 加载学生班级 ID
+  useEffect(() => {
+    api.get('/classes/mine', { params: { course_id: courseId } }).then(res => {
+      if (res.data?.data?.id) {
+        setClassId(res.data.data.id);
+      }
+    }).catch(() => {});
   }, [courseId]);
 
   const course = apiCourses.find((c) => c.id === courseId);
@@ -105,6 +116,7 @@ export function CourseDetailView({
       progress={progress?.progressPercentage || 0}
       questions={questions}
       sectionId={firstSectionId}
+      classId={classId}
       onBack={() => navigate('/courses')}
       onSelectChapter={(chapterId) => {
         setCurrentChapterId(chapterId);

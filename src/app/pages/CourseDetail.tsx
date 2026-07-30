@@ -41,6 +41,7 @@ interface CourseDetailProps {
   onNavigateToKnowledgeGraph?: () => void;
   onNavigateToExercises?: () => void;
   sectionId?: string;
+  classId?: string;
 }
 
 export function CourseDetail({
@@ -59,6 +60,7 @@ export function CourseDetail({
   onNavigateToKnowledgeGraph,
   onNavigateToExercises,
   sectionId,
+  classId,
 }: CourseDetailProps) {
   const { t } = useTranslation();
   const currentIdx = chapters.findIndex((ch) => ch.id === currentChapterId);
@@ -423,13 +425,15 @@ export function CourseDetail({
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent ref={contentRef}>
+                <CardContent>
+                  <div ref={contentRef}>
                   {renderContent(viewingChapter.content)}
                   <SelectionToolbar
                     containerRef={contentRef}
                     onAskAI={handleSelectionAskAI}
                     onAskTeacher={handleSelectionAskTeacher}
                   />
+                  </div>
                 </CardContent>
               </Card>
 
@@ -485,6 +489,7 @@ export function CourseDetail({
         onClose={() => setDrawerOpen(false)}
         sectionId={sectionId || (viewingChapter?.id || '')}
         courseId={course.id}
+        classId={classId}
         defaultQuotedText={drawerQuotedText}
         defaultTab={drawerTab}
       />

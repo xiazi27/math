@@ -12,6 +12,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '../components/ui/select';
 import { Separator } from '../components/ui/separator';
+import { Badge } from '../components/ui/badge';
 import { toast } from 'sonner';
 import api from '../services/api';
 
@@ -48,6 +49,10 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
   const [courseId, setCourseId] = useState('');
   const [semester, setSemester] = useState('');
   const [courses, setCourses] = useState<CourseBasic[]>([]);
+  // 教师选择
+  const [allTeachers, setAllTeachers] = useState<{id: string; name: string; email: string}[]>([]);
+  const [authorizedTeachers, setAuthorizedTeachers] = useState<{id: string; name: string; email: string}[]>([]);
+  const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
 
   // ── CSV 导入 ──
   const [importResult, setImportResult] = useState<{
@@ -69,6 +74,21 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
     })();
   }, []);
 
+  // 加载所有教师
+  useEffect(() => {
+    api.get('/users/teachers').then(res => {
+      setAllTeachers(res.data?.data || []);
+    }).catch(() => {});
+  }, []);
+
+  // 课程变化时加载授权教师
+  useEffect(() => {
+    if (!courseId) { setAuthorizedTeachers([]); return; }
+    api.get(`/courses/${courseId}/teachers`).then(res => {
+      setAuthorizedTeachers(res.data?.data || []);
+    }).catch(() => {});
+  }, [courseId]);
+
   // 加载已有班级数据
   useEffect(() => {
     if (!classId) return;
@@ -81,6 +101,7 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
           setDescription(c.description || '');
           setCourseId(c.course_id || '');
           setSemester(c.semester || '');
+          setSelectedTeacherIds(c.teacher_ids || []);
         }
       } catch { /* ignore */ }
     })();
@@ -92,7 +113,7 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
 
     setSaving(true);
     try {
-      const payload = { name, description, course_id: courseId || null, semester };
+      const payload = { name, description, course_id: courseId || null, semester, teacher_ids: selectedTeacherIds };
       console.log('[ClassEditor] saving:', isEditMode ? 'update' : 'create', payload, 'courseId state:', courseId);
       if (isEditMode) {
         await api.put(`/classes/${classId}`, payload);
@@ -206,6 +227,36 @@ export function ClassEditor({ classId, onBack, onSave }: ClassEditorProps) {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>班级教师</Label>
+              {courseId && authorizedTeachers.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {authorizedTeachers.map(t => {
+                    const selected = selectedTeacherIds.includes(t.id);
+                    return (
+                      <Badge
+                        key={t.id}
+                        variant={selected ? 'default' : 'outline'}
+                        className="cursor-pointer"
+                        onClick={() => {
+                          setSelectedTeacherIds(prev =>
+                            selected ? prev.filter(id => id !== t.id) : [...prev, t.id]
+                          );
+                        }}
+                      >
+                        {t.name}
+                        {selected && <Check className="ml-1 h-3 w-3" />}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              ) : courseId ? (
+                <p className="text-xs text-muted-foreground">该课程暂无授权教师，请先联系管理员在课程中授权教师</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">请先选择关联课程</p>
+              )}
             </div>
 
             <div className="flex gap-3 pt-4">

@@ -1,6 +1,10 @@
 // 提问抽屉 — 右侧 Slide-over，支持 AI/教师提问 + 历史记录
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import {
   X, Send, Bot, User, Loader2, Clock, CheckCircle2,
   MessageCircle, ChevronRight,
@@ -28,12 +32,13 @@ interface QuestionDrawerProps {
   onClose: () => void;
   sectionId: string;
   courseId: string;
+  classId?: string;
   defaultQuotedText?: string;
   defaultTab?: 'ai' | 'teacher';
 }
 
 export function QuestionDrawer({
-  open, onClose, sectionId, courseId, defaultQuotedText, defaultTab,
+  open, onClose, sectionId, courseId, classId, defaultQuotedText, defaultTab,
 }: QuestionDrawerProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'ai' | 'teacher'>(defaultTab || 'ai');
@@ -89,6 +94,9 @@ export function QuestionDrawer({
         section_id: sectionId,
         question: question.trim(),
         quoted_text: quotedText,
+        class_id: classId || '',
+      }, {
+        timeout: 120000, // AI 回答可能需要较长时间，设置 2 分钟超时
       });
       setAiAnswer(res.data?.data?.answer || '');
       setQuestion('');
@@ -111,6 +119,7 @@ export function QuestionDrawer({
         section_id: sectionId,
         title: question.trim().slice(0, 80),
         content: question.trim(),
+        class_id: classId || '',
       };
       if (quotedText) {
         payload.content = question.trim() + '\n\n> ' + quotedText;
@@ -162,7 +171,8 @@ export function QuestionDrawer({
 
         {selectedHistory && detailData ? (
           // ── 问题详情视图 ──
-          <ScrollArea className="flex-1 p-4">
+          <div className="flex-1 min-h-0">
+          <ScrollArea className="h-full p-4">
             <div className="space-y-4">
               <div>
                 <div className="flex items-center gap-2 mb-2">
@@ -187,7 +197,19 @@ export function QuestionDrawer({
                       {a.is_ai_generated ? <Bot className="h-3 w-3 text-primary" /> : <User className="h-3 w-3" />}
                       <span className="text-xs font-medium">{a.answerer_name}</span>
                     </div>
-                    <p className="text-sm whitespace-pre-wrap">{a.content}</p>
+                    <div className="text-sm prose prose-sm max-w-none dark:prose-invert
+                      [&_pre]:bg-muted [&_pre]:rounded [&_pre]:p-2 [&_pre]:text-xs [&_pre]:overflow-x-auto
+                      [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs
+                      [&_table]:border-collapse [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:px-2 [&_td]:py-1
+                      [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
+                    ">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkMath]}
+                        rehypePlugins={[rehypeKatex]}
+                      >
+                        {a.content}
+                      </ReactMarkdown>
+                    </div>
                   </div>
                 ))}
                 {(!detailData.answers || detailData.answers.length === 0) && (
@@ -196,88 +218,104 @@ export function QuestionDrawer({
               </div>
             </div>
           </ScrollArea>
+          </div>
         ) : (
           // ── 提问 + 历史列表 ──
           <>
-            {/* Tab 切换 */}
-            <div className="flex border-b">
-              <button
-                className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'ai' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
-                onClick={() => { setTab('ai'); setAiAnswer(null); }}
-              >
-                <Bot className="h-3.5 w-3.5" /> AI 答疑
-              </button>
-              <button
-                className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'teacher' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-muted-foreground hover:text-foreground'}`}
-                onClick={() => setTab('teacher')}
-              >
-                <User className="h-3.5 w-3.5" /> 问教师
-              </button>
-            </div>
-
             <div className="flex-1 flex flex-col min-h-0">
-              {/* 输入区 */}
-              <div className="p-3 border-b space-y-2">
-                {quotedText && (
-                  <div className="relative text-xs bg-muted/50 border rounded-md p-2 text-muted-foreground italic">
-                    <button
-                      className="absolute top-1 right-1 p-0.5 hover:bg-muted rounded"
-                      onClick={() => setQuotedText('')}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                    "{quotedText.length > 150 ? quotedText.slice(0, 150) + '...' : quotedText}"
-                  </div>
-                )}
-                <Textarea
-                  ref={inputRef}
-                  placeholder={tab === 'ai' ? '输入问题，AI 将基于课程内容回答...' : '向教师提问...'}
-                  className="min-h-[80px] text-sm resize-none"
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      tab === 'ai' ? handleAskAI() : handleAskTeacher();
-                    }
-                  }}
-                />
-                <Button
-                  className="w-full"
-                  size="sm"
-                  disabled={loading || !question.trim()}
-                  onClick={tab === 'ai' ? handleAskAI : handleAskTeacher}
-                >
-                  {loading ? (
-                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                  ) : tab === 'ai' ? (
-                    <Bot className="mr-2 h-3.5 w-3.5" />
-                  ) : (
-                    <Send className="mr-2 h-3.5 w-3.5" />
+              {/* 上边栏：Tab切换 + 输入区 — 固定不滚动 */}
+              <div className="flex-shrink-0 border-b">
+                {/* Tab 切换 */}
+                <div className="flex">
+                  <button
+                    className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'ai' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                    onClick={() => { setTab('ai'); setAiAnswer(null); }}
+                  >
+                    <Bot className="h-3.5 w-3.5" /> AI 答疑
+                  </button>
+                  <button
+                    className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'teacher' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-muted-foreground hover:text-foreground'}`}
+                    onClick={() => setTab('teacher')}
+                  >
+                    <User className="h-3.5 w-3.5" /> 问教师
+                  </button>
+                </div>
+
+                {/* 输入区 */}
+                <div className="p-3 space-y-2">
+                  {quotedText && (
+                    <div className="relative text-xs bg-muted/50 border rounded-md p-2 text-muted-foreground italic">
+                      <button
+                        className="absolute top-1 right-1 p-0.5 hover:bg-muted rounded"
+                        onClick={() => setQuotedText('')}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                      "{quotedText.length > 150 ? quotedText.slice(0, 150) + '...' : quotedText}"
+                    </div>
                   )}
-                  {tab === 'ai' ? '发送给 AI' : '提交问题'}
-                </Button>
-                {tab === 'ai' && (
-                  <p className="text-[10px] text-muted-foreground text-center">
-                    AI 回答仅基于课程内容 · ⌘+Enter 快捷发送
-                  </p>
-                )}
+                  <Textarea
+                    ref={inputRef}
+                    placeholder={tab === 'ai' ? '输入问题，AI 将基于课程内容回答...' : '向教师提问...'}
+                    className="min-h-[80px] text-sm resize-none"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        tab === 'ai' ? handleAskAI() : handleAskTeacher();
+                      }
+                    }}
+                  />
+                  <Button
+                    className="w-full"
+                    size="sm"
+                    disabled={loading || !question.trim()}
+                    onClick={tab === 'ai' ? handleAskAI : handleAskTeacher}
+                  >
+                    {loading ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : tab === 'ai' ? (
+                      <Bot className="mr-2 h-3.5 w-3.5" />
+                    ) : (
+                      <Send className="mr-2 h-3.5 w-3.5" />
+                    )}
+                    {tab === 'ai' ? '发送给 AI' : '提交问题'}
+                  </Button>
+                  {tab === 'ai' && (
+                    <p className="text-[10px] text-muted-foreground text-center">
+                      AI 回答仅基于课程内容 · ⌘+Enter 快捷发送
+                    </p>
+                  )}
+                </div>
               </div>
 
-              {/* AI 回答 */}
-              {tab === 'ai' && aiAnswer && (
-                <div className="p-4 border-b">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Bot className="h-4 w-4 text-primary" />
-                    <span className="text-sm font-medium">AI 回答</span>
+              {/* 下方可滚动区域：AI 回答 + 历史记录 */}
+              <div className="flex-1 min-h-0">
+              <ScrollArea className="h-full">
+                {/* AI 回答 */}
+                {tab === 'ai' && aiAnswer && (
+                  <div className="p-4 border-b">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Bot className="h-4 w-4 text-primary" />
+                      <span className="text-sm font-medium">AI 回答</span>
+                    </div>
+                    <div className="text-sm leading-relaxed bg-primary/5 rounded-lg p-3 border border-primary/10 prose prose-sm max-w-none dark:prose-invert
+                      [&_pre]:bg-muted [&_pre]:rounded [&_pre]:p-2 [&_pre]:text-xs [&_pre]:overflow-x-auto
+                      [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs
+                      [&_table]:border-collapse [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:px-2 [&_td]:py-1
+                      [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
+                    ">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkMath]}
+                        rehypePlugins={[rehypeKatex]}
+                      >
+                        {aiAnswer}
+                      </ReactMarkdown>
+                    </div>
                   </div>
-                  <div className="text-sm whitespace-pre-wrap leading-relaxed bg-primary/5 rounded-lg p-3 border border-primary/10">
-                    {aiAnswer}
-                  </div>
-                </div>
-              )}
+                )}
 
-              {/* 历史记录 */}
-              <ScrollArea className="flex-1">
+                {/* 历史记录 */}
                 <div className="p-3">
                   <p className="text-xs font-medium text-muted-foreground mb-2">
                     历史提问 ({history.length})
@@ -312,6 +350,7 @@ export function QuestionDrawer({
                   )}
                 </div>
               </ScrollArea>
+              </div>
             </div>
           </>
         )}
