@@ -47,7 +47,7 @@ import { getCurrentUser, login as authLogin, register as authRegister, logout as
 import { getTheme, toggleTheme as utilToggleTheme, initTheme } from './lib/theme';
 import { mockRAGSearch, mockAIAnswer } from './lib/rag-mock';
 import api from './services/api';
-import type { User, Course as CourseType } from './lib/types';
+import type { User, Course as CourseType, UserRole } from './lib/types';
 
 /**
  * 将章节的 Markdown 内容按 ## 标题拆分为段落
@@ -93,7 +93,150 @@ function splitContentIntoSections(content: string): { title: string; content: st
   return sections;
 }
 
-type Route = 
+// QA 路由包装组件 —— 从后端 API 加载问题列表
+function QARouteWrapper({
+  userRole,
+  courses,
+  onViewQuestion,
+}: {
+  userRole: string;
+  courses: CourseType[];
+  onViewQuestion: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [questions, setQuestions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    api
+      .get('/qa/questions', { params: { size: '100' } })
+      .then((res) => {
+        setQuestions(
+          (res.data?.data || []).map((q: any) => ({
+            id: q.id,
+            userId: q.asker_name || '',
+            courseId: q.course_id || '',
+            chapterId: '',
+            title: q.title,
+            content: q.content,
+            type: q.type,
+            status: q.status,
+            isPinned: false,
+            createdAt: q.created_at || new Date().toISOString(),
+            updatedAt: q.created_at || new Date().toISOString(),
+          }))
+        );
+      })
+      .catch(() => setQuestions([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="animate-pulse text-muted-foreground">{t('common.loading')}</div>
+      </div>
+    );
+  }
+
+  return (
+    <QA
+      questions={questions}
+      courses={courses}
+      userRole={userRole as any}
+      onViewQuestion={onViewQuestion}
+    />
+  );
+}
+
+// QA 问题详情路由包装组件 —— 从后端 API 加载问题详情和回答
+function QuestionDetailRouteWrapper({
+  questionId, courses, userRole, userId, onBack
+}: {
+  questionId: string; courses: CourseType[]; userRole: UserRole; userId: string; onBack: () => void;
+}) {
+  const { t } = useTranslation();
+  const [question, setQuestion] = useState<any>(null);
+  const [answers, setAnswers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadDetail = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/qa/questions/${questionId}`);
+      const d = res.data?.data;
+      if (d) {
+        setQuestion({
+          id: d.id,
+          userId: d.asker_name || '',
+          courseId: d.course_id || '',
+          title: d.title,
+          content: d.content,
+          type: d.type,
+          status: d.status,
+          isPinned: false,
+          createdAt: d.created_at || new Date().toISOString(),
+          updatedAt: d.created_at || new Date().toISOString(),
+        });
+        setAnswers((d.answers || []).map((a: any) => ({
+          id: a.id,
+          questionId: questionId,
+          userId: a.answerer_name || '',
+          content: a.content,
+          isTeacher: !a.is_ai_generated,
+          isAI: a.is_ai_generated,
+          upvotes: 0,
+          downvotes: 0,
+          createdAt: a.created_at || new Date().toISOString(),
+        })));
+      }
+    } catch {
+      toast.error('问题不存在');
+      onBack();
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => { loadDetail(); }, [questionId]);
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="animate-pulse">{t('common.loading')}</div>
+      </div>
+    );
+  }
+
+  if (!question) return null;
+
+  const course = courses.find(c => c.id === question.courseId) || { id: '', title: '未知课程' } as any;
+
+  return (
+    <QuestionDetail
+      question={question}
+      answers={answers}
+      course={course}
+      userRole={userRole}
+      userId={userId}
+      onBack={onBack}
+      onAddAnswer={async (content) => {
+        try {
+          await api.post(`/qa/questions/${questionId}/answers`, { content });
+          toast.success(t('qa.answerSubmitted'));
+          loadDetail();
+        } catch {
+          toast.error('回答提交失败');
+        }
+      }}
+      onTogglePin={() => toast.info('功能开发中')}
+      onResolveQuestion={() => toast.info('功能开发中')}
+      onVote={() => {}}
+    />
+  );
+}
+
+type Route =
   | '/login'
   | '/register'
   | '/dashboard'
@@ -375,16 +518,10 @@ export default function App() {
 
       case '/qa': {
         if (!currentUser) return null;
-        const questions = currentUser.role === 'teacher' 
-          ? getQuestions()
-          : getQuestions().filter((q) => q.userId === currentUser.id);
-        const courses = apiCourses;
-        
         return (
-          <QA
-            questions={questions}
-            courses={courses}
+          <QARouteWrapper
             userRole={currentUser.role}
+            courses={apiCourses}
             onViewQuestion={(questionId) => navigate(`/qa/${questionId}`)}
           />
         );
@@ -500,74 +637,14 @@ export default function App() {
         // 问题详情页面
         if (currentRoute.startsWith('/qa/')) {
           if (!currentUser) return null;
-          
           const questionId = currentRoute.split('/')[2];
-          const question = getQuestionById(questionId);
-          
-          if (!question) {
-            toast.error('问题不存在');
-            navigate('/qa');
-            return null;
-          }
-          
-          const answers = getAnswersByQuestion(questionId);
-          const courses = apiCourses;
-          const course = courses.find((c) => c.id === question.courseId)!;
-          
           return (
-            <QuestionDetail
-              question={question}
-              answers={answers}
-              course={course}
+            <QuestionDetailRouteWrapper
+              questionId={questionId}
+              courses={apiCourses}
               userRole={currentUser.role}
               userId={currentUser.id}
               onBack={() => navigate('/qa')}
-              onAddAnswer={(content) => {
-                const isTeacher = currentUser.role === 'teacher' || currentUser.role === 'admin';
-                
-                const newAnswer = {
-                  id: `a${Date.now()}`,
-                  questionId: question.id,
-                  userId: currentUser.id,
-                  content,
-                  isTeacher,
-                  isAI: false,
-                  upvotes: 0,
-                  downvotes: 0,
-                  createdAt: new Date().toISOString(),
-                };
-                
-                addAnswer(newAnswer);
-                
-                // 更新问题状态
-                if (question.status === 'open') {
-                  updateQuestion(question.id, { status: 'answered' });
-                }
-                
-                toast.success(t('qa.answerSubmitted'));
-                window.location.reload();
-              }}
-              onTogglePin={() => {
-                updateQuestion(question.id, { isPinned: !question.isPinned });
-                toast.success(question.isPinned ? '已取消置顶' : '已置顶问题');
-                window.location.reload();
-              }}
-              onResolveQuestion={() => {
-                updateQuestion(question.id, { status: 'resolved' });
-                toast.success('问题已标记为已解决');
-                window.location.reload();
-              }}
-              onVote={(answerId, voteType) => {
-                const answer = answers.find((a) => a.id === answerId);
-                if (answer) {
-                  if (voteType === 'up') {
-                    updateAnswer(answerId, { upvotes: answer.upvotes + 1 });
-                  } else {
-                    updateAnswer(answerId, { downvotes: answer.downvotes + 1 });
-                  }
-                  window.location.reload();
-                }
-              }}
             />
           );
         }
