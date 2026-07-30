@@ -4,8 +4,8 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Course, Chapter, Section, User
-from app.schemas import CourseCreate, CourseUpdate, ChapterCreate, SectionCreate
+from app.models import Course, Chapter, Section, User, CourseTeacher
+from app.schemas import CourseCreate, CourseUpdate, ChapterCreate, SectionCreate, CourseTeachersUpdate
 from app.middleware.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/v1/courses", tags=["courses"])
@@ -408,3 +408,49 @@ def generate_knowledge_graph(
 ):
     """AI 生成知识图谱"""
     return {"code": 0, "message": "知识图谱生成已提交", "data": None}
+
+
+# ── 课程授权教师 ──
+
+@router.get("/{course_id}/teachers")
+def get_course_teachers(
+    course_id: str,
+    db: Session = Depends(get_db),
+    _: dict = Depends(get_current_user),
+):
+    """获取课程授权的教师列表"""
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        return {"code": 1004, "message": "课程不存在", "data": None}
+
+    cts = db.query(CourseTeacher).filter(CourseTeacher.course_id == course_id).all()
+    teacher_ids = [ct.teacher_id for ct in cts]
+    teachers = db.query(User).filter(User.id.in_(teacher_ids)).all() if teacher_ids else []
+
+    return {"code": 0, "data": [
+        {"id": t.id, "name": t.name, "email": t.email}
+        for t in teachers
+    ]}
+
+
+@router.put("/{course_id}/teachers")
+def update_course_teachers(
+    course_id: str,
+    body: CourseTeachersUpdate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("admin")),
+):
+    """管理员设置课程授权教师（全量替换）"""
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        return {"code": 1004, "message": "课程不存在", "data": None}
+
+    # 删除旧的
+    db.query(CourseTeacher).filter(CourseTeacher.course_id == course_id).delete()
+    # 写入新的
+    for tid in body.teacher_ids:
+        ct = CourseTeacher(course_id=course_id, teacher_id=tid)
+        db.add(ct)
+    db.commit()
+
+    return {"code": 0, "message": "课程教师已更新"}

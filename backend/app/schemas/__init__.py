@@ -201,6 +201,10 @@ class LeanVerifyRequest(BaseModel):
     imports: list[str] = []
 
 
+class CourseTeachersUpdate(BaseModel):
+    teacher_ids: list[str] = []
+
+
 class LeanGameLevelCreate(BaseModel):
     world_id: str
     title: str
