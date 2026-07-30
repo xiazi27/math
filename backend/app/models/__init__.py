@@ -430,4 +430,6 @@ class AIMessage(Base):
     role = Column(String, nullable=False)
     content = Column(Text, nullable=False)
     quoted_text = Column(String, nullable=True)
+    upvotes = Column(Integer, default=0)
+    downvotes = Column(Integer, default=0)
     created_at = Column(DateTime, default=_now)

@@ -103,6 +103,8 @@ def get_session(
             "role": m.role,
             "content": m.content,
             "quoted_text": m.quoted_text,
+            "upvotes": m.upvotes or 0,
+            "downvotes": m.downvotes or 0,
             "created_at": m.created_at.isoformat() if m.created_at else None,
         }
         for m in messages
@@ -274,15 +276,46 @@ async def send_message(
             "role": "user",
             "content": user_msg.content,
             "quoted_text": user_msg.quoted_text,
+            "upvotes": 0,
+            "downvotes": 0,
             "created_at": user_msg.created_at.isoformat() if user_msg.created_at else None,
         },
         "assistant_message": {
             "id": ai_msg.id,
             "role": "assistant",
             "content": ai_msg.content,
+            "upvotes": 0,
+            "downvotes": 0,
             "created_at": ai_msg.created_at.isoformat() if ai_msg.created_at else None,
         },
     }}
+
+
+# ── 消息投票 ──
+
+class VoteBody(BaseModel):
+    vote: str = "up"  # "up" or "down"
+
+@router.post("/messages/{message_id}/vote")
+def vote_message(
+    message_id: str,
+    body: VoteBody,
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """对 AI 消息点赞/点踩"""
+    msg = db.query(AIMessage).filter(AIMessage.id == message_id).first()
+    if not msg:
+        return {"code": 1004, "message": "消息不存在", "data": None}
+    if msg.role != "assistant":
+        return {"code": 1001, "message": "只能对 AI 回答投票", "data": None}
+
+    if body.vote == "up":
+        msg.upvotes = (msg.upvotes or 0) + 1
+    else:
+        msg.downvotes = (msg.downvotes or 0) + 1
+    db.commit()
+    return {"code": 0, "data": {"upvotes": msg.upvotes, "downvotes": msg.downvotes}}
 
 
 def _session_out(s: AISession) -> dict:

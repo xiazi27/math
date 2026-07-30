@@ -8,6 +8,7 @@ import 'katex/dist/katex.min.css';
 import {
   X, Send, Bot, User, Loader2, Clock, CheckCircle2,
   MessageCircle, ChevronRight, Plus, Trash2, Edit3, Check, Search,
+  ThumbsUp, ThumbsDown,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
@@ -33,6 +34,8 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   quoted_text?: string;
+  upvotes?: number;
+  downvotes?: number;
   created_at: string;
 }
 
@@ -166,6 +169,17 @@ export function QuestionDrawer({
     } catch {
       toast.error('删除失败');
     }
+  };
+
+  // ── 投票 ──
+  const handleVote = async (msgId: string, vote: 'up' | 'down') => {
+    try {
+      const res = await api.post(`/ai/messages/${msgId}/vote`, { vote });
+      const { upvotes, downvotes } = res.data?.data || {};
+      setMessages(prev => prev.map(m =>
+        m.id === msgId ? { ...m, upvotes, downvotes } : m
+      ));
+    } catch { /* ignore */ }
   };
 
   // 加载详情
@@ -479,6 +493,7 @@ export function QuestionDrawer({
                             </div>
                           )}
                           {msg.role === 'assistant' ? (
+                            <>
                             <div className="prose prose-sm max-w-none dark:prose-invert
                               [&_pre]:bg-background [&_pre]:rounded [&_pre]:p-2 [&_pre]:text-xs [&_pre]:overflow-x-auto
                               [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px]
@@ -489,6 +504,24 @@ export function QuestionDrawer({
                                 {msg.content}
                               </ReactMarkdown>
                             </div>
+                            {/* 投票按钮 */}
+                            <div className="flex items-center gap-1 mt-2 pt-1 border-t border-border/50">
+                              <button
+                                className="flex items-center gap-0.5 text-[10px] text-muted-foreground hover:text-green-600 transition-colors"
+                                onClick={() => handleVote(msg.id, 'up')}
+                              >
+                                <ThumbsUp className="h-3 w-3" />
+                                {msg.upvotes || 0}
+                              </button>
+                              <button
+                                className="flex items-center gap-0.5 text-[10px] text-muted-foreground hover:text-red-500 transition-colors ml-2"
+                                onClick={() => handleVote(msg.id, 'down')}
+                              >
+                                <ThumbsDown className="h-3 w-3" />
+                                {msg.downvotes || 0}
+                              </button>
+                            </div>
+                            </>
                           ) : (
                             <p className="whitespace-pre-wrap">{msg.content}</p>
                           )}
