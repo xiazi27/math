@@ -14,6 +14,7 @@ import {
   Code,
   FileText,
   GripVertical,
+  Check,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -48,6 +49,10 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
   const [thumbnail, setThumbnail] = useState<string | undefined>(undefined);
   const [isPublished, setIsPublished] = useState(false);
 
+  // ── 授权教师 ──
+  const [allTeachers, setAllTeachers] = useState<{id: string; name: string; email: string}[]>([]);
+  const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
+
   // ── 编辑模式：从后端加载课程数据 ──
   useEffect(() => {
     if (!courseId) return;
@@ -75,6 +80,21 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
         // 加载失败时保持空白
       }
     })();
+  }, [courseId]);
+
+  // ── 加载授权教师列表 ──
+  useEffect(() => {
+    // 加载所有教师
+    api.get('/users/teachers').then(res => {
+      setAllTeachers(res.data?.data || []);
+    }).catch(() => {});
+    // 编辑模式加载已授权教师
+    if (courseId) {
+      api.get(`/courses/${courseId}/teachers`).then(res => {
+        const tids = (res.data?.data || []).map((t: any) => t.id);
+        setSelectedTeacherIds(tids);
+      }).catch(() => {});
+    }
   }, [courseId]);
 
   // 图片上传
@@ -164,6 +184,10 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
       status: isPublished ? 'published' : 'draft',
     };
     onSave(courseData, chapters);
+    // 保存授权教师（仅管理员 + 编辑模式）
+    if (courseId) {
+      api.put(`/courses/${courseId}/teachers`, { teacher_ids: selectedTeacherIds }).catch(() => {});
+    }
   };
 
   const handleAddChapter = () => {
@@ -755,6 +779,40 @@ export function CourseEditor({ courseId, onBack, onSave }: CourseEditorProps) {
                     </div>
                   </div>
                   <Switch defaultChecked />
+                </div>
+
+                <Separator />
+
+                <div className="space-y-3">
+                  <div className="space-y-0.5">
+                    <Label>授权教师</Label>
+                    <div className="text-sm text-muted-foreground">
+                      选择可以教授此课程的教师（班级只能分配授权教师）
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {allTeachers.map(t => {
+                      const selected = selectedTeacherIds.includes(t.id);
+                      return (
+                        <Badge
+                          key={t.id}
+                          variant={selected ? 'default' : 'outline'}
+                          className="cursor-pointer"
+                          onClick={() => {
+                            setSelectedTeacherIds(prev =>
+                              selected ? prev.filter(id => id !== t.id) : [...prev, t.id]
+                            );
+                          }}
+                        >
+                          {t.name}
+                          {selected && <Check className="ml-1 h-3 w-3" />}
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                  {allTeachers.length === 0 && (
+                    <p className="text-xs text-muted-foreground">暂无教师</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
