@@ -3,6 +3,7 @@
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from pydantic import BaseModel
 from app.database import get_db
 from app.models import Question, Answer, Section, Chapter, Course, User, ClassTeacher
@@ -79,15 +80,17 @@ def list_questions(
     if role == "student":
         q = q.filter(Question.asker_id == user["sub"])
     elif role == "teacher":
-        # 查该教师管理的班级
+        # 查该教师管理的班级，同时能看到未分类的问题
         ct_classes = db.query(ClassTeacher.class_id).filter(
             ClassTeacher.teacher_id == user["sub"]
         ).all()
         class_ids = [c[0] for c in ct_classes]
         if class_ids:
-            q = q.filter(Question.class_id.in_(class_ids))
-        else:
-            q = q.filter(Question.id == None)  # 无班级则返回空
+            q = q.filter(or_(
+                Question.class_id.in_(class_ids),
+                Question.class_id == None,
+            ))
+        # class_ids 为空时不过滤，教师能看到所有无班级的问题
     # admin: 不加过滤
 
     if section_id:
