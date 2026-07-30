@@ -10,6 +10,19 @@ from app.middleware.auth import get_current_user
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
 
+@router.get("/teachers")
+def list_teachers(
+    db: Session = Depends(get_db),
+    _: dict = Depends(get_current_user),
+):
+    """列出所有教师（供课程/班级编辑选择）"""
+    teachers = db.query(User).filter(User.role.in_(["teacher", "admin"])).all()
+    return {"code": 0, "data": [
+        {"id": t.id, "name": t.name, "email": t.email, "role": t.role}
+        for t in teachers
+    ]}
+
+
 @router.get("/{user_id}")
 def get_user_profile(user_id: str, db: Session = Depends(get_db)):
     """用户公开信息"""

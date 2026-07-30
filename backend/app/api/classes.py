@@ -39,6 +39,30 @@ def _class_out(cls, db: Session = None) -> dict:
     return result
 
 
+# ── 学生查班级 ──
+
+@router.get("/mine")
+def get_my_class(
+    course_id: str = "",
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """学生查询自己在某课程下的班级"""
+    q = db.query(ClassMember).filter(ClassMember.user_id == user["sub"])
+    if course_id:
+        # 找到该课程下的班级
+        class_ids = db.query(Class.id).filter(Class.course_id == course_id).all()
+        class_id_set = {c[0] for c in class_ids}
+        q = q.filter(ClassMember.class_id.in_(class_id_set))
+
+    member = q.first()
+    if not member:
+        return {"code": 0, "data": None}
+
+    cls = db.query(Class).filter(Class.id == member.class_id).first()
+    return {"code": 0, "data": _class_out(cls, db=db) if cls else None}
+
+
 # ── 班级 CRUD ──
 
 @router.get("/")

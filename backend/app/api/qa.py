@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from app.database import get_db
-from app.models import Question, Answer, Section, Chapter, Course, User
+from app.models import Question, Answer, Section, Chapter, Course, User, ClassTeacher
 from app.middleware.auth import get_current_user, require_role
 from app.services.llm_service import chat_completion
 
@@ -19,6 +19,7 @@ class QuestionCreateBody(BaseModel):
     title: str
     content: str
     quoted_text: str = ""
+    class_id: str = ""
 
 
 class AnswerCreateBody(BaseModel):
@@ -29,6 +30,7 @@ class AIAskBody(BaseModel):
     section_id: str
     question: str
     quoted_text: str = ""
+    class_id: str = ""
 
 
 # ── 创建问题 ──
@@ -47,6 +49,7 @@ def create_question(
         content=body.content,
         type="teacher",
         status="open",
+        class_id=body.class_id or None,
     )
     db.add(q)
     db.commit()
@@ -72,8 +75,20 @@ def list_questions(
 ):
     """我的问题列表（可按章节/课程筛选）"""
     q = db.query(Question)
-    if user.get("role") != "admin":
+    role = user.get("role", "student")
+    if role == "student":
         q = q.filter(Question.asker_id == user["sub"])
+    elif role == "teacher":
+        # 查该教师管理的班级
+        ct_classes = db.query(ClassTeacher.class_id).filter(
+            ClassTeacher.teacher_id == user["sub"]
+        ).all()
+        class_ids = [c[0] for c in ct_classes]
+        if class_ids:
+            q = q.filter(Question.class_id.in_(class_ids))
+        else:
+            q = q.filter(Question.id == None)  # 无班级则返回空
+    # admin: 不加过滤
 
     if section_id:
         q = q.filter(Question.section_id == section_id)
@@ -111,6 +126,7 @@ def list_questions(
             "content": qq.content,
             "type": qq.type,
             "status": qq.status,
+            "class_id": qq.class_id,
             "asker_name": asker.name if asker else "",
             "section_title": section.title if section else "",
             "chapter_title": chapter.title if chapter else "",
@@ -268,6 +284,7 @@ async def ai_ask(
         content=body.question + (f"\n\n> {body.quoted_text}" if body.quoted_text else ""),
         type="ai",
         status="answered",
+        class_id=body.class_id if hasattr(body, 'class_id') and body.class_id else None,
     )
     db.add(q)
     db.flush()
