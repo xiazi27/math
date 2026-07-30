@@ -78,7 +78,7 @@ const navItems: NavItem[] = [
     path: '/qa',
     i18nKey: 'nav.qa',
     icon: MessageCircleQuestion,
-    roles: ['student', 'teacher'],
+    roles: ['student', 'teacher', 'admin'],
   },
   {
     path: '/code-labs',
