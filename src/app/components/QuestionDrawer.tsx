@@ -448,12 +448,12 @@ export function QuestionDrawer({
                           </div>
                         ))}
                       </div>
-                      {sessions.length > sessionsVisibleCount && (
+                      {sessions.length > 4 && (
                         <button
                           className="w-full text-xs text-muted-foreground hover:text-foreground py-1 mt-1 text-center"
-                          onClick={() => setSessionsVisibleCount(prev => prev === 4 ? 7 : prev + 7)}
+                          onClick={() => setSessionsVisibleCount(prev => prev === 4 ? sessions.length : 4)}
                         >
-                          {sessionsVisibleCount === 4 ? '展开更多...' : `显示更多 (${sessions.length - sessionsVisibleCount} 条剩余)`}
+                          {sessionsVisibleCount === 4 ? `展开更多 (${sessions.length - 4} 条)` : '收起'}
                         </button>
                       )}
                     </div>
