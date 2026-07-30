@@ -407,3 +407,27 @@ class RAGIndexStatus(Base):
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=_now)
     updated_at = Column(DateTime, default=_now, onupdate=_now)
+
+
+# ================================================================
+# AI 多轮会话
+# ================================================================
+
+class AISession(Base):
+    __tablename__ = "ai_sessions"
+    id = Column(String, primary_key=True, default=_uid)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False)
+    course_id = Column(String, ForeignKey("courses.id"), nullable=True)
+    title = Column(String, nullable=False, default="新会话")
+    created_at = Column(DateTime, default=_now)
+    updated_at = Column(DateTime, default=_now, onupdate=_now)
+
+
+class AIMessage(Base):
+    __tablename__ = "ai_messages"
+    id = Column(String, primary_key=True, default=_uid)
+    session_id = Column(String, ForeignKey("ai_sessions.id", ondelete="CASCADE"), nullable=False)
+    role = Column(String, nullable=False)
+    content = Column(Text, nullable=False)
+    quoted_text = Column(String, nullable=True)
+    created_at = Column(DateTime, default=_now)

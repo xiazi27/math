@@ -1,4 +1,4 @@
-// 提问抽屉 — 右侧 Slide-over，支持 AI/教师提问 + 历史记录
+// 提问抽屉 — 右侧 Slide-over，支持 AI 会话聊天/教师提问 + 历史记录
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
@@ -7,13 +7,17 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import {
   X, Send, Bot, User, Loader2, Clock, CheckCircle2,
-  MessageCircle, ChevronRight,
+  MessageCircle, ChevronRight, Plus, Trash2, Edit3, Check, ChevronDown,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { Badge } from './ui/badge';
 import { ScrollArea } from './ui/scroll-area';
 import { Separator } from './ui/separator';
+import { Input } from './ui/input';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 import { toast } from 'sonner';
 import api from '../services/api';
 
@@ -25,6 +29,21 @@ interface HistoryItem {
   status: 'open' | 'answered' | 'resolved';
   answer_count: number;
   created_at: string;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  quoted_text?: string;
+  created_at: string;
+}
+
+interface ChatSession {
+  id: string;
+  title: string;
+  course_id: string;
+  updated_at: string;
 }
 
 interface QuestionDrawerProps {
@@ -45,12 +64,20 @@ export function QuestionDrawer({
   const [question, setQuestion] = useState('');
   const [quotedText, setQuotedText] = useState('');
   const [loading, setLoading] = useState(false);
-  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedHistory, setSelectedHistory] = useState<string | null>(null);
   const [detailData, setDetailData] = useState<any>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // ── AI 会话状态 ──
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const [editTitleValue, setEditTitleValue] = useState('');
 
   // 接收外部传入的引用文字
   useEffect(() => {
@@ -58,11 +85,10 @@ export function QuestionDrawer({
       setQuotedText(defaultQuotedText);
       setTab(defaultTab || 'ai');
       setQuestion('');
-      setAiAnswer(null);
     }
   }, [defaultQuotedText, defaultTab]);
 
-  // 加载历史
+  // 加载教师提问历史
   useEffect(() => {
     if (!open || !sectionId) return;
     setHistoryLoading(true);
@@ -75,6 +101,77 @@ export function QuestionDrawer({
     })();
   }, [open, sectionId]);
 
+  // ── AI 会话：加载会话列表 ──
+  useEffect(() => {
+    if (!open || tab !== 'ai') return;
+    if (!courseId) return;
+    setSessionsLoading(true);
+    api.get('/ai/sessions', { params: { course_id: courseId } }).then(res => {
+      const slist = res.data?.data || [];
+      setSessions(slist);
+      if (slist.length > 0 && !currentSessionId) {
+        setCurrentSessionId(slist[0].id);
+      } else if (slist.length === 0) {
+        // 自动创建新会话
+        createSession();
+      }
+    }).catch(() => {}).finally(() => setSessionsLoading(false));
+  }, [open, tab, courseId]);
+
+  // ── AI 会话：加载消息 ──
+  useEffect(() => {
+    if (!currentSessionId) { setMessages([]); return; }
+    api.get(`/ai/sessions/${currentSessionId}`).then(res => {
+      setMessages(res.data?.data?.messages || []);
+    }).catch(() => {});
+  }, [currentSessionId]);
+
+  // 滚动到底部
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const createSession = async () => {
+    try {
+      const res = await api.post('/ai/sessions', {
+        course_id: courseId,
+        section_id: sectionId,
+        title: '新会话',
+      });
+      const s = res.data?.data;
+      if (s) {
+        setSessions(prev => [s, ...prev]);
+        setCurrentSessionId(s.id);
+      }
+    } catch {
+      toast.error('创建会话失败');
+    }
+  };
+
+  const renameSession = async (sid: string, title: string) => {
+    try {
+      await api.put(`/ai/sessions/${sid}`, { title });
+      setSessions(prev => prev.map(s => s.id === sid ? { ...s, title } : s));
+      setEditingTitle(null);
+    } catch {
+      toast.error('重命名失败');
+    }
+  };
+
+  const deleteSession = async (sid: string) => {
+    try {
+      await api.delete(`/ai/sessions/${sid}`);
+      setSessions(prev => prev.filter(s => s.id !== sid));
+      if (currentSessionId === sid) {
+        const remaining = sessions.filter(s => s.id !== sid);
+        setCurrentSessionId(remaining.length > 0 ? remaining[0].id : null);
+        setMessages([]);
+      }
+    } catch {
+      toast.error('删除失败');
+    }
+  };
+
   // 加载详情
   const loadDetail = async (qid: string) => {
     setSelectedHistory(qid);
@@ -84,28 +181,49 @@ export function QuestionDrawer({
     } catch { /* ignore */ }
   };
 
-  // 问 AI
-  const handleAskAI = async () => {
-    if (!question.trim()) return;
+  // ── AI 聊天：发送消息 ──
+  const handleSendMessage = async () => {
+    const textToSend = question.trim();
+    if (!textToSend || !currentSessionId) return;
+
     setLoading(true);
-    setAiAnswer(null);
+    setQuestion('');
+    setQuotedText('');
+
+    // 乐观添加用户消息
+    const tempUserMsg: ChatMessage = {
+      id: 'temp-' + Date.now(),
+      role: 'user',
+      content: textToSend,
+      quoted_text: quotedText || undefined,
+      created_at: new Date().toISOString(),
+    };
+    setMessages(prev => [...prev, tempUserMsg]);
+
     try {
-      const res = await api.post('/qa/ai/ask', {
+      const res = await api.post(`/ai/sessions/${currentSessionId}/messages`, {
+        content: textToSend,
+        quoted_text: quotedText || '',
         section_id: sectionId,
-        question: question.trim(),
-        quoted_text: quotedText,
-        class_id: classId || '',
-      }, {
-        timeout: 120000, // AI 回答可能需要较长时间，设置 2 分钟超时
+      }, { timeout: 120000 });
+
+      const data = res.data?.data;
+      // 替换临时用户消息 + 添加 AI 回复
+      setMessages(prev => {
+        const filtered = prev.filter(m => m.id !== tempUserMsg.id);
+        return [
+          ...filtered,
+          data.user_message,
+          data.assistant_message,
+        ];
       });
-      setAiAnswer(res.data?.data?.answer || '');
-      setQuestion('');
-      setQuotedText('');
-      // 刷新历史
-      const hRes = await api.get('/qa/questions', { params: { section_id: sectionId, size: '50' } });
-      setHistory(hRes.data?.data || []);
+
+      // 刷新会话列表（更新时间）
+      const slRes = await api.get('/ai/sessions', { params: { course_id: courseId } });
+      setSessions(slRes.data?.data || []);
     } catch {
-      toast.error('AI 提问失败');
+      toast.error('AI 回复失败');
+      setMessages(prev => prev.filter(m => m.id !== tempUserMsg.id));
     }
     setLoading(false);
   };
@@ -128,7 +246,6 @@ export function QuestionDrawer({
       toast.success('问题已提交，等待教师回答');
       setQuestion('');
       setQuotedText('');
-      // 刷新历史
       const hRes = await api.get('/qa/questions', { params: { section_id: sectionId, size: '50' } });
       setHistory(hRes.data?.data || []);
     } catch {
@@ -137,11 +254,9 @@ export function QuestionDrawer({
     setLoading(false);
   };
 
-  // 回到历史列表
   const handleBack = () => {
     setSelectedHistory(null);
     setDetailData(null);
-    setAiAnswer(null);
   };
 
   if (!open) return null;
@@ -152,12 +267,14 @@ export function QuestionDrawer({
     return <Clock className="h-3 w-3 text-muted-foreground" />;
   };
 
+  const formatTime = (dateStr: string) => {
+    const d = new Date(dateStr);
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  };
+
   return (
     <>
-      {/* 遮罩 */}
       <div className="fixed inset-0 bg-black/20 z-40" onClick={onClose} />
-
-      {/* 抽屉 */}
       <div className="fixed right-0 top-0 bottom-0 w-[440px] max-w-[90vw] bg-background border-l z-50 flex flex-col shadow-2xl animate-in slide-in-from-right duration-200">
         {/* 头部 */}
         <div className="flex items-center justify-between px-4 py-3 border-b">
@@ -203,10 +320,7 @@ export function QuestionDrawer({
                       [&_table]:border-collapse [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:px-2 [&_td]:py-1
                       [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
                     ">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkMath]}
-                        rehypePlugins={[rehypeKatex]}
-                      >
+                      <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
                         {a.content}
                       </ReactMarkdown>
                     </div>
@@ -220,138 +334,258 @@ export function QuestionDrawer({
           </ScrollArea>
           </div>
         ) : (
-          // ── 提问 + 历史列表 ──
+          // ── 提问主界面 ──
           <>
-            <div className="flex-1 flex flex-col min-h-0">
-              {/* 上边栏：Tab切换 + 输入区 — 固定不滚动 */}
-              <div className="flex-shrink-0 border-b">
-                {/* Tab 切换 */}
-                <div className="flex">
-                  <button
-                    className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'ai' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
-                    onClick={() => { setTab('ai'); setAiAnswer(null); }}
-                  >
-                    <Bot className="h-3.5 w-3.5" /> AI 答疑
-                  </button>
-                  <button
-                    className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'teacher' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-muted-foreground hover:text-foreground'}`}
-                    onClick={() => setTab('teacher')}
-                  >
-                    <User className="h-3.5 w-3.5" /> 问教师
-                  </button>
+            {/* Tab 切换 */}
+            <div className="flex-shrink-0 border-b">
+              <div className="flex">
+                <button
+                  className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'ai' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                  onClick={() => setTab('ai')}
+                >
+                  <Bot className="h-3.5 w-3.5" /> AI 答疑
+                </button>
+                <button
+                  className={`flex-1 py-2.5 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${tab === 'teacher' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-muted-foreground hover:text-foreground'}`}
+                  onClick={() => setTab('teacher')}
+                >
+                  <User className="h-3.5 w-3.5" /> 问教师
+                </button>
+              </div>
+            </div>
+
+            {tab === 'ai' ? (
+              // ══════════════ AI 聊天模式 ══════════════
+              <div className="flex-1 flex flex-col min-h-0">
+                {/* 会话选择栏 */}
+                <div className="flex-shrink-0 flex items-center gap-1 px-3 py-2 border-b bg-muted/30">
+                  {sessionsLoading ? (
+                    <span className="text-xs text-muted-foreground">加载中...</span>
+                  ) : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 flex-1 justify-start truncate">
+                          <span className="truncate">
+                            {sessions.find(s => s.id === currentSessionId)?.title || '选择会话'}
+                          </span>
+                          <ChevronDown className="h-3 w-3 flex-shrink-0" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-[280px]">
+                        {sessions.map(s => (
+                          <DropdownMenuItem key={s.id} className="flex items-center gap-2 group" onSelect={(e) => e.preventDefault()}>
+                            {editingTitle === s.id ? (
+                              <div className="flex items-center gap-1 flex-1">
+                                <Input
+                                  className="h-6 text-xs flex-1"
+                                  value={editTitleValue}
+                                  onChange={(e) => setEditTitleValue(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') renameSession(s.id, editTitleValue);
+                                    if (e.key === 'Escape') setEditingTitle(null);
+                                  }}
+                                  autoFocus
+                                />
+                                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => renameSession(s.id, editTitleValue)}>
+                                  <Check className="h-3 w-3" />
+                                </Button>
+                              </div>
+                            ) : (
+                              <>
+                                <span
+                                  className={`flex-1 text-xs truncate cursor-pointer ${s.id === currentSessionId ? 'font-medium text-primary' : ''}`}
+                                  onClick={() => setCurrentSessionId(s.id)}
+                                >
+                                  {s.title}
+                                </span>
+                                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <Button variant="ghost" size="icon" className="h-6 w-6"
+                                    onClick={() => { setEditingTitle(s.id); setEditTitleValue(s.title); }}>
+                                    <Edit3 className="h-3 w-3" />
+                                  </Button>
+                                  <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive"
+                                    onClick={() => deleteSession(s.id)}>
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              </>
+                            )}
+                          </DropdownMenuItem>
+                        ))}
+                        <DropdownMenuItem onClick={createSession} className="text-xs text-primary">
+                          <Plus className="h-3 w-3 mr-1" /> 新建会话
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                  <Button variant="ghost" size="icon" className="h-7 w-7 flex-shrink-0" onClick={createSession} title="新建会话">
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+
+                {/* 消息列表 */}
+                <div className="flex-1 min-h-0">
+                <ScrollArea className="h-full">
+                  <div className="p-3 space-y-3">
+                    {messages.length === 0 && !loading && (
+                      <div className="text-center py-8 text-muted-foreground">
+                        <Bot className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                        <p className="text-xs">开始与 AI 对话，基于课程内容答疑</p>
+                      </div>
+                    )}
+                    {messages.map((msg) => (
+                      <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
+                          msg.role === 'user'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted'
+                        }`}>
+                          {msg.quoted_text && (
+                            <div className="text-[10px] opacity-60 italic mb-1 border-l-2 border-current/30 pl-2">
+                              "{msg.quoted_text.length > 100 ? msg.quoted_text.slice(0, 100) + '...' : msg.quoted_text}"
+                            </div>
+                          )}
+                          {msg.role === 'assistant' ? (
+                            <div className="prose prose-sm max-w-none dark:prose-invert
+                              [&_pre]:bg-background [&_pre]:rounded [&_pre]:p-2 [&_pre]:text-xs [&_pre]:overflow-x-auto
+                              [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[11px]
+                              [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4
+                              [&_p]:mb-1 [&_p:last-child]:mb-0
+                            ">
+                              <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
+                                {msg.content}
+                              </ReactMarkdown>
+                            </div>
+                          ) : (
+                            <p className="whitespace-pre-wrap">{msg.content}</p>
+                          )}
+                          <p className={`text-[10px] mt-1 ${msg.role === 'user' ? 'text-primary-foreground/60' : 'text-muted-foreground'}`}>
+                            {formatTime(msg.created_at)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                    {loading && (
+                      <div className="flex justify-start">
+                        <div className="bg-muted rounded-xl px-4 py-3">
+                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                        </div>
+                      </div>
+                    )}
+                    <div ref={messagesEndRef} />
+                  </div>
+                </ScrollArea>
                 </div>
 
                 {/* 输入区 */}
-                <div className="p-3 space-y-2">
+                <div className="flex-shrink-0 border-t p-3 space-y-2">
                   {quotedText && (
                     <div className="relative text-xs bg-muted/50 border rounded-md p-2 text-muted-foreground italic">
-                      <button
-                        className="absolute top-1 right-1 p-0.5 hover:bg-muted rounded"
-                        onClick={() => setQuotedText('')}
-                      >
+                      <button className="absolute top-1 right-1 p-0.5 hover:bg-muted rounded" onClick={() => setQuotedText('')}>
                         <X className="h-3 w-3" />
                       </button>
                       "{quotedText.length > 150 ? quotedText.slice(0, 150) + '...' : quotedText}"
                     </div>
                   )}
-                  <Textarea
-                    ref={inputRef}
-                    placeholder={tab === 'ai' ? '输入问题，AI 将基于课程内容回答...' : '向教师提问...'}
-                    className="min-h-[80px] text-sm resize-none"
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                        tab === 'ai' ? handleAskAI() : handleAskTeacher();
-                      }
-                    }}
-                  />
-                  <Button
-                    className="w-full"
-                    size="sm"
-                    disabled={loading || !question.trim()}
-                    onClick={tab === 'ai' ? handleAskAI : handleAskTeacher}
-                  >
-                    {loading ? (
-                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                    ) : tab === 'ai' ? (
-                      <Bot className="mr-2 h-3.5 w-3.5" />
-                    ) : (
-                      <Send className="mr-2 h-3.5 w-3.5" />
-                    )}
-                    {tab === 'ai' ? '发送给 AI' : '提交问题'}
-                  </Button>
-                  {tab === 'ai' && (
-                    <p className="text-[10px] text-muted-foreground text-center">
-                      AI 回答仅基于课程内容 · ⌘+Enter 快捷发送
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* 下方可滚动区域：AI 回答 + 历史记录 */}
-              <div className="flex-1 min-h-0">
-              <ScrollArea className="h-full">
-                {/* AI 回答 */}
-                {tab === 'ai' && aiAnswer && (
-                  <div className="p-4 border-b">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Bot className="h-4 w-4 text-primary" />
-                      <span className="text-sm font-medium">AI 回答</span>
-                    </div>
-                    <div className="text-sm leading-relaxed bg-primary/5 rounded-lg p-3 border border-primary/10 prose prose-sm max-w-none dark:prose-invert
-                      [&_pre]:bg-muted [&_pre]:rounded [&_pre]:p-2 [&_pre]:text-xs [&_pre]:overflow-x-auto
-                      [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs
-                      [&_table]:border-collapse [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:px-2 [&_td]:py-1
-                      [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
-                    ">
-                      <ReactMarkdown
-                        remarkPlugins={[remarkMath]}
-                        rehypePlugins={[rehypeKatex]}
-                      >
-                        {aiAnswer}
-                      </ReactMarkdown>
-                    </div>
+                  <div className="flex gap-2">
+                    <Textarea
+                      ref={inputRef}
+                      placeholder="输入问题，继续对话..."
+                      className="min-h-[40px] max-h-[120px] text-sm resize-none flex-1"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey && (e.metaKey || e.ctrlKey)) {
+                          e.preventDefault();
+                          handleSendMessage();
+                        }
+                      }}
+                      rows={1}
+                    />
+                    <Button
+                      size="icon"
+                      className="h-10 w-10 flex-shrink-0"
+                      disabled={loading || !question.trim() || !currentSessionId}
+                      onClick={handleSendMessage}
+                    >
+                      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    </Button>
                   </div>
-                )}
-
-                {/* 历史记录 */}
-                <div className="p-3">
-                  <p className="text-xs font-medium text-muted-foreground mb-2">
-                    历史提问 ({history.length})
+                  <p className="text-[10px] text-muted-foreground text-center">
+                    AI 回答基于课程内容 · Shift+Enter 换行 · ⌘+Enter 发送
                   </p>
-                  {historyLoading ? (
-                    <p className="text-xs text-muted-foreground text-center py-4">加载中...</p>
-                  ) : history.length === 0 ? (
-                    <p className="text-xs text-muted-foreground text-center py-4">暂无提问记录</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {history.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-start gap-2 p-2 rounded-md hover:bg-muted cursor-pointer transition-colors"
-                          onClick={() => loadDetail(item.id)}
-                        >
-                          <div className="mt-0.5">
-                            {item.type === 'ai' ? (
-                              <Bot className="h-3.5 w-3.5 text-primary" />
-                            ) : statusIcon(item.status)}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-medium truncate">{item.title}</p>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">
-                              {item.answer_count || 0} 个回答 · {item.created_at ? new Date(item.created_at).toLocaleDateString('zh-CN') : ''}
-                            </p>
-                          </div>
-                          <ChevronRight className="h-3 w-3 text-muted-foreground mt-1" />
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
-              </ScrollArea>
               </div>
-            </div>
+            ) : (
+              // ══════════════ 教师提问模式 ══════════════
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="flex-shrink-0 border-b">
+                  <div className="p-3 space-y-2">
+                    {quotedText && (
+                      <div className="relative text-xs bg-muted/50 border rounded-md p-2 text-muted-foreground italic">
+                        <button className="absolute top-1 right-1 p-0.5 hover:bg-muted rounded" onClick={() => setQuotedText('')}>
+                          <X className="h-3 w-3" />
+                        </button>
+                        "{quotedText.length > 150 ? quotedText.slice(0, 150) + '...' : quotedText}"
+                      </div>
+                    )}
+                    <Textarea
+                      ref={inputRef}
+                      placeholder="向教师提问..."
+                      className="min-h-[80px] text-sm resize-none"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                          handleAskTeacher();
+                        }
+                      }}
+                    />
+                    <Button className="w-full" size="sm" disabled={loading || !question.trim()} onClick={handleAskTeacher}>
+                      {loading ? (
+                        <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="mr-2 h-3.5 w-3.5" />
+                      )}
+                      提交问题
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-h-0">
+                <ScrollArea className="h-full">
+                  <div className="p-3">
+                    <p className="text-xs font-medium text-muted-foreground mb-2">
+                      历史提问 ({history.length})
+                    </p>
+                    {historyLoading ? (
+                      <p className="text-xs text-muted-foreground text-center py-4">加载中...</p>
+                    ) : history.length === 0 ? (
+                      <p className="text-xs text-muted-foreground text-center py-4">暂无提问记录</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {history.map((item) => (
+                          <div key={item.id} className="flex items-start gap-2 p-2 rounded-md hover:bg-muted cursor-pointer transition-colors"
+                            onClick={() => loadDetail(item.id)}>
+                            <div className="mt-0.5">
+                              {item.type === 'ai' ? <Bot className="h-3.5 w-3.5 text-primary" /> : statusIcon(item.status)}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-medium truncate">{item.title}</p>
+                              <p className="text-[10px] text-muted-foreground mt-0.5">
+                                {item.answer_count || 0} 个回答 · {item.created_at ? new Date(item.created_at).toLocaleDateString('zh-CN') : ''}
+                              </p>
+                            </div>
+                            <ChevronRight className="h-3 w-3 text-muted-foreground mt-1" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </ScrollArea>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>

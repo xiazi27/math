@@ -45,7 +45,7 @@ app.add_middleware(
 )
 
 # — 注册路由 —
-from app.api import auth, users, courses, notes, qa, exercises, test_papers, code_labs, lean, badges, classes, admin, upload
+from app.api import auth, users, courses, notes, qa, exercises, test_papers, code_labs, lean, badges, classes, admin, upload, ai_sessions
 
 app.include_router(auth.router)
 app.include_router(users.router)
@@ -60,6 +60,7 @@ app.include_router(badges.router)
 app.include_router(classes.router)
 app.include_router(admin.router)
 app.include_router(upload.router)
+app.include_router(ai_sessions.router)
 
 # — 静态文件（上传的图片） —
 uploads_dir = os.path.join(os.path.dirname(__file__), "..", "uploads")
