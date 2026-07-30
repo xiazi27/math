@@ -501,22 +501,22 @@ async def generate_knowledge_graph(
     except Exception as e:
         return {"code": 1001, "message": f"AI 调用失败: {str(e)}", "data": None}
 
-    # 解析 JSON
+    # 解析 JSON — 从 LLM 回复中提取
     import json
     try:
-        # 去掉可能的 markdown code block 标记
         reply = reply.strip()
-        if reply.startswith("```"):
-            reply = reply.split("\n", 1)[1]
-            if reply.endswith("```"):
-                reply = reply[:-3].strip()
-            if reply.startswith("json\n"):
-                reply = reply[5:]
+        # 找到第一个 { 和最后一个 }
+        start = reply.find('{')
+        end = reply.rfind('}')
+        if start >= 0 and end > start:
+            reply = reply[start:end+1]
         graph = json.loads(reply)
         nodes = graph.get("nodes", [])
         edges = graph.get("edges", [])
-    except Exception:
-        return {"code": 1001, "message": f"AI 返回格式错误，无法解析为 JSON", "data": None}
+        if not nodes:
+            return {"code": 1001, "message": "AI 未提取到知识点，请确认课程章节有足够内容", "data": None}
+    except Exception as e:
+        return {"code": 1001, "message": f"AI 返回格式错误: {str(e)[:100]}", "data": None}
 
     # 按 chapterIndex/sectionIndex 将 node 分配到对应 section 存储
     chapter_map = {i: ch for i, ch in enumerate(chapters)}

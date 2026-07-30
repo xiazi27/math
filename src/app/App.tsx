@@ -276,9 +276,14 @@ function KnowledgeGraphRouteWrapper({
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      await api.post(`/courses/${courseId}/generate-knowledge-graph`);
+      const res = await api.post(`/courses/${courseId}/generate-knowledge-graph`, {}, { timeout: 180000 });
+      const msg = res.data?.message || '知识图谱生成成功';
+      toast.success(msg);
       await loadGraph();
-    } catch { /* ignore */ }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || '生成失败，请检查 AI 服务配置';
+      toast.error(msg);
+    }
     setGenerating(false);
   };
 
