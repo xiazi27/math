@@ -42,7 +42,7 @@ class Class(Base):
     id = Column(String, primary_key=True, default=_uid)
     name = Column(String, nullable=False)
     description = Column(Text, nullable=True)
-    teacher_id = Column(String, ForeignKey("users.id"), nullable=False)
+    teacher_id = Column(String, ForeignKey("users.id"), nullable=True)
     course_id = Column(String, ForeignKey("courses.id"), nullable=True)
     semester = Column(String, nullable=True)
     created_at = Column(DateTime, default=_now)

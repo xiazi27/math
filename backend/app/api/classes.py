@@ -150,7 +150,7 @@ def update_class(
     cls.semester = body.semester
     db.commit()
     db.refresh(cls)
-    return {"code": 0, "message": "班级更新成功", "data": _class_out(cls)}
+    return {"code": 0, "message": "班级更新成功", "data": _class_out(cls, db=db)}
 
 
 @router.delete("/{class_id}")
