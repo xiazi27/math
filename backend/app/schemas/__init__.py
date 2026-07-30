@@ -183,6 +183,7 @@ class ClassCreate(BaseModel):
     description: Optional[str] = None
     course_id: Optional[str] = None
     semester: str = ""
+    teacher_ids: list[str] = []
 
 
 class ClassMemberImport(BaseModel):

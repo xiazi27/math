@@ -8,25 +8,35 @@ from fastapi import APIRouter, Depends, Query, UploadFile, File
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from app.database import get_db
-from app.models import Class, ClassMember, User, Course
-from app.schemas import ClassCreate
+from app.models import Class, ClassMember, User, Course, CourseTeacher, ClassTeacher
+from app.schemas import ClassCreate, CourseTeachersUpdate
 from app.middleware.auth import get_current_user, require_role
 from app.services.auth_service import hash_password
 
 router = APIRouter(prefix="/api/v1/classes", tags=["classes"])
 
 
-def _class_out(cls) -> dict:
-    return {
+def _class_out(cls, db: Session = None) -> dict:
+    result = {
         "id": cls.id,
         "name": cls.name,
         "description": cls.description,
-        "teacher_id": cls.teacher_id,
         "course_id": cls.course_id,
         "semester": cls.semester,
         "created_at": cls.created_at.isoformat() if cls.created_at else None,
         "updated_at": cls.updated_at.isoformat() if cls.updated_at else None,
     }
+    if db is not None:
+        # 教师列表
+        cts = db.query(ClassTeacher).filter(ClassTeacher.class_id == cls.id).all()
+        tids = [ct.teacher_id for ct in cts]
+        result["teacher_ids"] = tids
+        if tids:
+            teachers = db.query(User).filter(User.id.in_(tids)).all()
+            result["teachers"] = [{"id": t.id, "name": t.name} for t in teachers]
+        else:
+            result["teachers"] = []
+    return result
 
 
 # ── 班级 CRUD ──
@@ -40,15 +50,21 @@ def list_classes(
     if user.get("role") == "admin":
         classes = db.query(Class).order_by(Class.created_at.desc()).all()
     else:
-        classes = db.query(Class).filter(Class.teacher_id == user["sub"]).order_by(Class.created_at.desc()).all()
+        # 教师：查 class_teachers 中属于自己的班级
+        ct_class_ids = db.query(ClassTeacher.class_id).filter(
+            ClassTeacher.teacher_id == user["sub"]
+        ).all()
+        class_ids = [c[0] for c in ct_class_ids]
+        if class_ids:
+            classes = db.query(Class).filter(Class.id.in_(class_ids)).order_by(Class.created_at.desc()).all()
+        else:
+            classes = []
 
     result = []
     for cls in classes:
-        teacher = db.query(User).filter(User.id == cls.teacher_id).first()
         course = db.query(Course).filter(Course.id == cls.course_id).first() if cls.course_id else None
         member_count = db.query(ClassMember).filter(ClassMember.class_id == cls.id).count()
-        item = _class_out(cls)
-        item["teacher_name"] = teacher.name if teacher else ""
+        item = _class_out(cls, db=db)
         item["course_name"] = course.title if course else ""
         item["student_count"] = member_count
         result.append(item)
@@ -66,14 +82,19 @@ def create_class(
     cls = Class(
         name=body.name,
         description=body.description,
-        teacher_id=user["sub"],
         course_id=body.course_id or None,
         semester=body.semester,
     )
     db.add(cls)
+    db.flush()
+
+    # 写入班级教师
+    for tid in body.teacher_ids:
+        db.add(ClassTeacher(class_id=cls.id, teacher_id=tid))
+
     db.commit()
     db.refresh(cls)
-    return {"code": 0, "message": "班级创建成功", "data": _class_out(cls)}
+    return {"code": 0, "message": "班级创建成功", "data": _class_out(cls, db=db)}
 
 
 @router.get("/{class_id}")
@@ -87,7 +108,6 @@ def get_class(
     if not cls:
         return {"code": 1004, "message": "班级不存在", "data": None}
 
-    teacher = db.query(User).filter(User.id == cls.teacher_id).first()
     course = db.query(Course).filter(Course.id == cls.course_id).first() if cls.course_id else None
 
     members = db.query(ClassMember).filter(ClassMember.class_id == class_id).all()
@@ -105,8 +125,7 @@ def get_class(
             "joined_at": m.joined_at.isoformat() if m.joined_at else None,
         })
 
-    result = _class_out(cls)
-    result["teacher_name"] = teacher.name if teacher else ""
+    result = _class_out(cls, db=db)
     result["course_name"] = course.title if course else ""
     result["student_count"] = len(member_list)
     result["members"] = member_list
@@ -147,6 +166,38 @@ def delete_class(
     db.delete(cls)
     db.commit()
     return {"code": 0, "message": "班级已删除"}
+
+
+# ── 教师管理 ──
+
+@router.put("/{class_id}/teachers")
+def update_class_teachers(
+    class_id: str,
+    body: CourseTeachersUpdate,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
+    """更新班级教师（全量替换）"""
+    cls = db.query(Class).filter(Class.id == class_id).first()
+    if not cls:
+        return {"code": 1004, "message": "班级不存在", "data": None}
+
+    # 校验教师是否在课程授权范围
+    if cls.course_id and body.teacher_ids:
+        valid_tids = db.query(CourseTeacher.teacher_id).filter(
+            CourseTeacher.course_id == cls.course_id
+        ).all()
+        valid_set = {v[0] for v in valid_tids}
+        for tid in body.teacher_ids:
+            if tid not in valid_set:
+                return {"code": 1001, "message": f"教师 {tid} 不在课程授权范围内", "data": None}
+
+    db.query(ClassTeacher).filter(ClassTeacher.class_id == class_id).delete()
+    for tid in body.teacher_ids:
+        db.add(ClassTeacher(class_id=class_id, teacher_id=tid))
+    db.commit()
+
+    return {"code": 0, "message": "班级教师已更新"}
 
 
 # ── 成员管理 ──
