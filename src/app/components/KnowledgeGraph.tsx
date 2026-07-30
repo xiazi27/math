@@ -10,10 +10,11 @@ import type { KnowledgeNode } from '../lib/types';
 
 interface KnowledgeGraphProps {
   nodes: KnowledgeNode[];
+  edges?: { source: string; target: string }[];
   onNodeClick?: (nodeId: string) => void;
 }
 
-export function KnowledgeGraph({ nodes, onNodeClick }: KnowledgeGraphProps) {
+export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProps) {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [selectedNode, setSelectedNode] = useState<KnowledgeNode | null>(null);
@@ -81,38 +82,46 @@ export function KnowledgeGraph({ nodes, onNodeClick }: KnowledgeGraphProps) {
     ctx.translate(offset.x, offset.y);
     ctx.scale(scale, scale);
 
+    // 收集所有边：优先使用 edges prop，其次使用 node.prerequisites
+    const allEdges: { source: string; target: string }[] = [];
+    if (edges && edges.length > 0) {
+      allEdges.push(...edges);
+    } else {
+      nodes.forEach((node) => {
+        node.prerequisites.forEach((prereqId) => {
+          allEdges.push({ source: prereqId, target: node.id });
+        });
+      });
+    }
+
     // 绘制连接线
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 2;
-    nodes.forEach((node) => {
-      const nodePos = nodePositions.get(node.id);
-      if (!nodePos) return;
+    allEdges.forEach((edge) => {
+      const sourcePos = nodePositions.get(edge.source);
+      const targetPos = nodePositions.get(edge.target);
+      if (!sourcePos || !targetPos) return;
 
-      node.prerequisites.forEach((prereqId) => {
-        const prereqPos = nodePositions.get(prereqId);
-        if (!prereqPos) return;
+      ctx.beginPath();
+      ctx.moveTo(sourcePos.x, sourcePos.y);
+      ctx.lineTo(targetPos.x, targetPos.y);
+      ctx.stroke();
 
-        ctx.beginPath();
-        ctx.moveTo(prereqPos.x, prereqPos.y);
-        ctx.lineTo(nodePos.x, nodePos.y);
-        ctx.stroke();
-
-        // 绘制箭头
-        const angle = Math.atan2(nodePos.y - prereqPos.y, nodePos.x - prereqPos.x);
-        const arrowLength = 15;
-        ctx.beginPath();
-        ctx.moveTo(nodePos.x, nodePos.y);
-        ctx.lineTo(
-          nodePos.x - arrowLength * Math.cos(angle - Math.PI / 6),
-          nodePos.y - arrowLength * Math.sin(angle - Math.PI / 6)
-        );
-        ctx.moveTo(nodePos.x, nodePos.y);
-        ctx.lineTo(
-          nodePos.x - arrowLength * Math.cos(angle + Math.PI / 6),
-          nodePos.y - arrowLength * Math.sin(angle + Math.PI / 6)
-        );
-        ctx.stroke();
-      });
+      // 绘制箭头
+      const angle = Math.atan2(targetPos.y - sourcePos.y, targetPos.x - sourcePos.x);
+      const arrowLength = 15;
+      ctx.beginPath();
+      ctx.moveTo(targetPos.x, targetPos.y);
+      ctx.lineTo(
+        targetPos.x - arrowLength * Math.cos(angle - Math.PI / 6),
+        targetPos.y - arrowLength * Math.sin(angle - Math.PI / 6)
+      );
+      ctx.moveTo(targetPos.x, targetPos.y);
+      ctx.lineTo(
+        targetPos.x - arrowLength * Math.cos(angle + Math.PI / 6),
+        targetPos.y - arrowLength * Math.sin(angle + Math.PI / 6)
+      );
+      ctx.stroke();
     });
 
     // 绘制节点

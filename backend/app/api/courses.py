@@ -385,7 +385,7 @@ def delete_section(
     return {"code": 0, "message": "段落已删除"}
 
 
-# ── 知识图谱（占位） ──
+# ── 知识图谱 ──
 
 @router.get("/{course_id}/knowledge-graph")
 def get_knowledge_graph(
@@ -393,21 +393,159 @@ def get_knowledge_graph(
     db: Session = Depends(get_db),
     _: dict = Depends(get_current_user),
 ):
-    """课程全局知识图谱"""
+    """课程全局知识图谱 — 聚合所有章节段落的知识点"""
     course = db.query(Course).filter(Course.id == course_id).first()
     if not course:
         return {"code": 1004, "message": "课程不存在", "data": None}
-    return {"code": 0, "data": {"nodes": [], "edges": []}}
+
+    chapters = db.query(Chapter).filter(Chapter.course_id == course_id).all()
+    all_nodes = []
+    all_edges = []
+    seen_node_ids = set()
+
+    for ch in chapters:
+        sections = db.query(Section).filter(Section.chapter_id == ch.id).all()
+        for s in sections:
+            snodes = s.knowledge_graph_nodes or []
+            sedges = s.knowledge_graph_edges or []
+            for n in snodes:
+                if n.get("id") and n["id"] not in seen_node_ids:
+                    seen_node_ids.add(n["id"])
+                    all_nodes.append(n)
+            for e in sedges:
+                all_edges.append(e)
+
+    return {"code": 0, "data": {"nodes": all_nodes, "edges": all_edges}}
 
 
 @router.post("/{course_id}/generate-knowledge-graph")
-def generate_knowledge_graph(
+async def generate_knowledge_graph(
     course_id: str,
     db: Session = Depends(get_db),
     user: dict = Depends(require_role("teacher", "admin")),
 ):
-    """AI 生成知识图谱"""
-    return {"code": 0, "message": "知识图谱生成已提交", "data": None}
+    """AI 生成知识图谱 — 分析课程内容提取知识点及关联"""
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        return {"code": 1004, "message": "课程不存在", "data": None}
+
+    chapters = db.query(Chapter).filter(Chapter.course_id == course_id).order_by(Chapter.sort_order).all()
+    if not chapters:
+        return {"code": 1001, "message": "课程无章节内容", "data": None}
+
+    # 收集所有章节内容
+    course_text_parts = []
+    for i, ch in enumerate(chapters):
+        sections = db.query(Section).filter(Section.chapter_id == ch.id).order_by(Section.sort_order).all()
+        for s in sections:
+            content = s.content
+            if isinstance(content, dict):
+                content = content.get("text", "") or str(content)
+            content = str(content)[:2000]
+            course_text_parts.append(f"## {ch.title} / {s.title}\n{content}")
+
+    # 组装 prompt
+    full_text = "\n\n".join(course_text_parts)[:12000]
+
+    prompt = f"""你是一位课程知识图谱构建专家。请分析以下课程内容，提取所有知识点（概念、定理、方法、应用）以及它们之间的依赖关系。
+
+对每个知识点，确定它的类型（concept/theorem/method/application）和难度（beginner/intermediate/advanced）。
+
+知识点之间的边（edges）表示前置依赖关系：如果学习 B 需要先掌握 A，则 edge 从 A 指向 B。
+
+请以 JSON 格式返回，格式如下：
+{{
+  "nodes": [
+    {{"id": "k1", "name": "知识点名称", "type": "concept", "difficulty": "beginner", "description": "一句话描述", "chapterIndex": 0, "sectionIndex": 0}}
+  ],
+  "edges": [
+    {{"id": "e1", "source": "k1", "target": "k2"}}
+  ]
+}}
+
+课程内容：
+{full_text}
+
+请只返回 JSON，不要包含其他文字。"""
+
+    # 调用 LLM
+    try:
+        import httpx
+        from app.config import settings
+        api_key = settings.LLM_API_KEY
+        if not api_key:
+            return {"code": 1001, "message": "AI 服务未配置 API Key", "data": None}
+
+        url = f"{settings.LLM_BASE_URL}/chat/completions"
+        model = settings.LLM_MODEL or "gpt-4o"
+        async with httpx.AsyncClient(trust_env=False) as client:
+            resp = await client.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": "你是一个课程知识图谱构建专家。请严格返回 JSON 格式。"},
+                        {"role": "user", "content": prompt},
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 4096,
+                },
+                timeout=120.0,
+            )
+            data = resp.json()
+            reply = data["choices"][0]["message"]["content"]
+    except Exception as e:
+        return {"code": 1001, "message": f"AI 调用失败: {str(e)}", "data": None}
+
+    # 解析 JSON
+    import json
+    try:
+        # 去掉可能的 markdown code block 标记
+        reply = reply.strip()
+        if reply.startswith("```"):
+            reply = reply.split("\n", 1)[1]
+            if reply.endswith("```"):
+                reply = reply[:-3].strip()
+            if reply.startswith("json\n"):
+                reply = reply[5:]
+        graph = json.loads(reply)
+        nodes = graph.get("nodes", [])
+        edges = graph.get("edges", [])
+    except Exception:
+        return {"code": 1001, "message": f"AI 返回格式错误，无法解析为 JSON", "data": None}
+
+    # 按 chapterIndex/sectionIndex 将 node 分配到对应 section 存储
+    chapter_map = {i: ch for i, ch in enumerate(chapters)}
+    for node in nodes:
+        ci = node.get("chapterIndex", 0)
+        si = node.get("sectionIndex", 0)
+        ch = chapter_map.get(ci, chapters[0])
+        sections = db.query(Section).filter(Section.chapter_id == ch.id).order_by(Section.sort_order).all()
+        if si < len(sections):
+            section = sections[si]
+        elif sections:
+            section = sections[0]
+        else:
+            continue
+        existing_nodes = section.knowledge_graph_nodes or []
+        existing_nodes.append(node)
+        section.knowledge_graph_nodes = existing_nodes
+
+    # Edges 存到第一个 section（课程级数据）
+    if chapters and edges:
+        first_section = db.query(Section).filter(Section.chapter_id == chapters[0].id).order_by(Section.sort_order).first()
+        if first_section:
+            existing_edges = first_section.knowledge_graph_edges or []
+            existing_edges.extend(edges)
+            first_section.knowledge_graph_edges = existing_edges
+
+    db.commit()
+
+    return {"code": 0, "message": f"知识图谱生成成功，提取了 {len(nodes)} 个知识点和 {len(edges)} 条关联", "data": {"nodes": nodes, "edges": edges}}
 
 
 # ── 课程授权教师 ──

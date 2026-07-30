@@ -47,7 +47,7 @@ import { getCurrentUser, login as authLogin, register as authRegister, logout as
 import { getTheme, toggleTheme as utilToggleTheme, initTheme } from './lib/theme';
 import { mockRAGSearch, mockAIAnswer } from './lib/rag-mock';
 import api from './services/api';
-import type { User, Course as CourseType, UserRole } from './lib/types';
+import type { User, Course as CourseType, UserRole, KnowledgeNode } from './lib/types';
 
 /**
  * 将章节的 Markdown 内容按 ## 标题拆分为段落
@@ -232,6 +232,73 @@ function QuestionDetailRouteWrapper({
       onTogglePin={() => toast.info('功能开发中')}
       onResolveQuestion={() => toast.info('功能开发中')}
       onVote={() => {}}
+    />
+  );
+}
+
+// 知识图谱路由包装组件 —— 从后端 API 加载图谱数据
+function KnowledgeGraphRouteWrapper({
+  courseId, apiCourses, userRole, onBack,
+}: {
+  courseId: string; apiCourses: CourseType[]; userRole: string; onBack: () => void;
+}) {
+  const { t } = useTranslation();
+  const [nodes, setNodes] = useState<KnowledgeNode[]>([]);
+  const [edges, setEdges] = useState<{ source: string; target: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+
+  const loadGraph = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/courses/${courseId}/knowledge-graph`);
+      const data = res.data?.data;
+      const rawNodes = data?.nodes || [];
+      const rawEdges = data?.edges || [];
+      setNodes(rawNodes.map((n: any) => ({
+        id: n.id,
+        courseId,
+        chapterId: n.chapterId,
+        name: n.name,
+        type: n.type || 'concept',
+        description: n.description || '',
+        prerequisites: [] as string[],
+        relatedExercises: [] as string[],
+        masteryLevel: n.masteryLevel,
+      })));
+      setEdges(rawEdges);
+    } catch { /* ignore */ }
+    setLoading(false);
+  };
+
+  useEffect(() => { loadGraph(); }, [courseId]);
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    try {
+      await api.post(`/courses/${courseId}/generate-knowledge-graph`);
+      await loadGraph();
+    } catch { /* ignore */ }
+    setGenerating(false);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="animate-pulse">{t('common.loading')}</div>
+      </div>
+    );
+  }
+
+  return (
+    <KnowledgeGraphView
+      courseId={courseId}
+      nodes={nodes}
+      edges={edges}
+      userRole={userRole}
+      onGenerate={handleGenerate}
+      generating={generating}
+      onBack={onBack}
     />
   );
 }
@@ -767,52 +834,22 @@ export default function App() {
           );
         }
         
-        // 处理课程详情页
-        if (currentRoute.startsWith('/courses/')) {
-          if (!currentUser) return null;
-
-          const courseId = currentRoute.replace('/courses/', '');
-
-          // 路由切换时加载课程详情
-          return (
-            <CourseDetailView
-              courseId={courseId}
-              currentUser={currentUser}
-              apiCourses={apiCourses}
-              loadCourseDetail={loadCourseDetail}
-              courseDetail={courseDetail}
-              courseDetailLoading={courseDetailLoading}
-              navigate={navigate}
-              t={t}
-            />
-          );
-        }
-
-        // 知识图谱页面
-        if (currentRoute.startsWith('/courses/') && currentRoute.endsWith('/knowledge-graph')) {
+        // 知识图谱页面（必须在课程详情页之前检查）
+        if (currentRoute.endsWith('/knowledge-graph')) {
           if (!currentUser) return null;
           const courseId = currentRoute.split('/')[2];
-          const course = apiCourses.find((c) => c.id === courseId);
-          
-          if (!course) {
-            toast.error(t('courses.courseNotFound'));
-            navigate('/courses');
-            return null;
-          }
-          
-          const nodes = getNodesByCourse(courseId);
-          
           return (
-            <KnowledgeGraphView
+            <KnowledgeGraphRouteWrapper
               courseId={courseId}
-              nodes={nodes}
+              apiCourses={apiCourses}
+              userRole={currentUser.role}
               onBack={() => navigate(`/courses/${courseId}`)}
             />
           );
         }
 
         // 课程习题页面
-        if (currentRoute.startsWith('/courses/') && currentRoute.endsWith('/exercises')) {
+        if (currentRoute.endsWith('/exercises')) {
           if (!currentUser) return null;
           const courseId = currentRoute.split('/')[2];
           const course = apiCourses.find((c) => c.id === courseId);
@@ -857,6 +894,24 @@ export default function App() {
                 }}
               />
             </div>
+          );
+        }
+
+        // 处理课程详情页（通用 catch-all，必须在 knowledge-graph/exercises 之后）
+        if (currentRoute.startsWith('/courses/')) {
+          if (!currentUser) return null;
+          const courseId = currentRoute.replace('/courses/', '');
+          return (
+            <CourseDetailView
+              courseId={courseId}
+              currentUser={currentUser}
+              apiCourses={apiCourses}
+              loadCourseDetail={loadCourseDetail}
+              courseDetail={courseDetail}
+              courseDetailLoading={courseDetailLoading}
+              navigate={navigate}
+              t={t}
+            />
           );
         }
 
