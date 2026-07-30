@@ -111,9 +111,6 @@ export function QuestionDrawer({
       setSessions(slist);
       if (slist.length > 0 && !currentSessionId) {
         setCurrentSessionId(slist[0].id);
-      } else if (slist.length === 0) {
-        // 自动创建新会话
-        createSession();
       }
     }).catch(() => {}).finally(() => setSessionsLoading(false));
   }, [open, tab, courseId]);
@@ -184,7 +181,27 @@ export function QuestionDrawer({
   // ── AI 聊天：发送消息 ──
   const handleSendMessage = async () => {
     const textToSend = question.trim();
-    if (!textToSend || !currentSessionId) return;
+    if (!textToSend) return;
+
+    let sid = currentSessionId;
+    // 如果没有会话，先创建一个
+    if (!sid) {
+      try {
+        const res = await api.post('/ai/sessions', {
+          course_id: courseId,
+          section_id: sectionId,
+          title: '新会话',
+        });
+        sid = res.data?.data?.id;
+        if (sid) {
+          setSessions(prev => [res.data.data, ...prev]);
+          setCurrentSessionId(sid);
+        }
+      } catch {
+        toast.error('创建会话失败');
+        return;
+      }
+    }
 
     setLoading(true);
     setQuestion('');
@@ -201,7 +218,7 @@ export function QuestionDrawer({
     setMessages(prev => [...prev, tempUserMsg]);
 
     try {
-      const res = await api.post(`/ai/sessions/${currentSessionId}/messages`, {
+      const res = await api.post(`/ai/sessions/${sid}/messages`, {
         content: textToSend,
         quoted_text: quotedText || '',
         section_id: sectionId,
@@ -505,7 +522,7 @@ export function QuestionDrawer({
                     <Button
                       size="icon"
                       className="h-10 w-10 flex-shrink-0"
-                      disabled={loading || !question.trim() || !currentSessionId}
+                      disabled={loading || !question.trim()}
                       onClick={handleSendMessage}
                     >
                       {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

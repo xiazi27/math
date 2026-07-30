@@ -162,6 +162,16 @@ async def send_message(
     db.add(user_msg)
     db.flush()
 
+    # 如果这是第一条消息，自动用问题内容命名会话
+    msg_count = db.query(AIMessage).filter(
+        AIMessage.session_id == session_id
+    ).count()
+    if msg_count == 1:
+        auto_title = body.content.strip()[:40]
+        if len(body.content.strip()) > 40:
+            auto_title += "..."
+        s.title = auto_title
+
     # 2. 获取章节上下文
     section_content = ""
     chapter_title = ""
