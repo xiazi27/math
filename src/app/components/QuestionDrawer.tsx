@@ -7,7 +7,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import {
   X, Send, Bot, User, Loader2, Clock, CheckCircle2,
-  MessageCircle, ChevronRight, Plus, Trash2, Edit3, Check, ChevronDown,
+  MessageCircle, ChevronRight, Plus, Trash2, Edit3, Check, Search,
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
@@ -15,9 +15,6 @@ import { Badge } from './ui/badge';
 import { ScrollArea } from './ui/scroll-area';
 import { Separator } from './ui/separator';
 import { Input } from './ui/input';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from './ui/dropdown-menu';
 import { toast } from 'sonner';
 import api from '../services/api';
 
@@ -78,6 +75,8 @@ export function QuestionDrawer({
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [editTitleValue, setEditTitleValue] = useState('');
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionsVisibleCount, setSessionsVisibleCount] = useState(4);
 
   // 接收外部传入的引用文字
   useEffect(() => {
@@ -106,14 +105,14 @@ export function QuestionDrawer({
     if (!open || tab !== 'ai') return;
     if (!courseId) return;
     setSessionsLoading(true);
-    api.get('/ai/sessions', { params: { course_id: courseId } }).then(res => {
+    api.get('/ai/sessions', { params: { course_id: courseId, search: sessionSearch } }).then(res => {
       const slist = res.data?.data || [];
       setSessions(slist);
       if (slist.length > 0 && !currentSessionId) {
         setCurrentSessionId(slist[0].id);
       }
     }).catch(() => {}).finally(() => setSessionsLoading(false));
-  }, [open, tab, courseId]);
+  }, [open, tab, courseId, sessionSearch]);
 
   // ── AI 会话：加载消息 ──
   useEffect(() => {
@@ -374,70 +373,87 @@ export function QuestionDrawer({
             {tab === 'ai' ? (
               // ══════════════ AI 聊天模式 ══════════════
               <div className="flex-1 flex flex-col min-h-0">
-                {/* 会话选择栏 */}
-                <div className="flex-shrink-0 flex items-center gap-1 px-3 py-2 border-b bg-muted/30">
-                  {sessionsLoading ? (
-                    <span className="text-xs text-muted-foreground">加载中...</span>
-                  ) : (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 flex-1 justify-start truncate">
-                          <span className="truncate">
-                            {sessions.find(s => s.id === currentSessionId)?.title || '选择会话'}
-                          </span>
-                          <ChevronDown className="h-3 w-3 flex-shrink-0" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-[280px]">
-                        {sessions.map(s => (
-                          <DropdownMenuItem key={s.id} className="flex items-center gap-2 group" onSelect={(e) => e.preventDefault()}>
+                {/* 会话选择 + 搜索栏 */}
+                <div className="flex-shrink-0 border-b">
+                  <div className="flex items-center gap-2 px-3 py-2">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                      <Input
+                        className="h-7 pl-7 text-xs"
+                        placeholder="搜索会话标题或问题内容..."
+                        value={sessionSearch}
+                        onChange={(e) => { setSessionSearch(e.target.value); setSessionsVisibleCount(4); }}
+                      />
+                    </div>
+                    <Button variant="ghost" size="icon" className="h-7 w-7 flex-shrink-0" onClick={createSession} title="新建会话">
+                      <Plus className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  {/* 会话列表 */}
+                  {!sessionsLoading && sessions.length > 0 && (
+                    <div className="px-3 pb-2">
+                      <div className="space-y-0.5">
+                        {sessions.slice(0, sessionsVisibleCount).map(s => (
+                          <div key={s.id}
+                            className={`group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors ${
+                              s.id === currentSessionId
+                                ? 'bg-primary/10 text-primary'
+                                : 'hover:bg-muted'
+                            }`}
+                            onClick={() => setCurrentSessionId(s.id)}
+                          >
                             {editingTitle === s.id ? (
-                              <div className="flex items-center gap-1 flex-1">
-                                <Input
-                                  className="h-6 text-xs flex-1"
-                                  value={editTitleValue}
-                                  onChange={(e) => setEditTitleValue(e.target.value)}
-                                  onKeyDown={(e) => {
+                              <div className="flex items-center gap-1 flex-1" onClick={e => e.stopPropagation()}>
+                                <Input className="h-6 text-xs flex-1" value={editTitleValue}
+                                  onChange={e => setEditTitleValue(e.target.value)}
+                                  onKeyDown={e => {
                                     if (e.key === 'Enter') renameSession(s.id, editTitleValue);
                                     if (e.key === 'Escape') setEditingTitle(null);
                                   }}
-                                  autoFocus
-                                />
+                                  autoFocus />
                                 <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => renameSession(s.id, editTitleValue)}>
                                   <Check className="h-3 w-3" />
                                 </Button>
                               </div>
                             ) : (
                               <>
-                                <span
-                                  className={`flex-1 text-xs truncate cursor-pointer ${s.id === currentSessionId ? 'font-medium text-primary' : ''}`}
-                                  onClick={() => setCurrentSessionId(s.id)}
-                                >
-                                  {s.title}
-                                </span>
+                                <Bot className={`h-3 w-3 flex-shrink-0 ${s.id === currentSessionId ? 'text-primary' : 'text-muted-foreground'}`} />
+                                <span className="flex-1 text-xs truncate">{s.title}</span>
                                 <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-6 w-6"
-                                    onClick={() => { setEditingTitle(s.id); setEditTitleValue(s.title); }}>
-                                    <Edit3 className="h-3 w-3" />
+                                  <Button variant="ghost" size="icon" className="h-5 w-5"
+                                    onClick={e => { e.stopPropagation(); setEditingTitle(s.id); setEditTitleValue(s.title); }}>
+                                    <Edit3 className="h-2.5 w-2.5" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive"
-                                    onClick={() => deleteSession(s.id)}>
-                                    <Trash2 className="h-3 w-3" />
+                                  <Button variant="ghost" size="icon" className="h-5 w-5 text-destructive"
+                                    onClick={e => { e.stopPropagation(); deleteSession(s.id); }}>
+                                    <Trash2 className="h-2.5 w-2.5" />
                                   </Button>
                                 </div>
                               </>
                             )}
-                          </DropdownMenuItem>
+                          </div>
                         ))}
-                        <DropdownMenuItem onClick={createSession} className="text-xs text-primary">
-                          <Plus className="h-3 w-3 mr-1" /> 新建会话
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      </div>
+                      {sessions.length > sessionsVisibleCount && (
+                        <button
+                          className="w-full text-xs text-muted-foreground hover:text-foreground py-1 mt-1 text-center"
+                          onClick={() => setSessionsVisibleCount(prev => prev === 4 ? 7 : prev + 7)}
+                        >
+                          {sessionsVisibleCount === 4 ? '展开更多...' : `显示更多 (${sessions.length - sessionsVisibleCount} 条剩余)`}
+                        </button>
+                      )}
+                    </div>
                   )}
-                  <Button variant="ghost" size="icon" className="h-7 w-7 flex-shrink-0" onClick={createSession} title="新建会话">
-                    <Plus className="h-3.5 w-3.5" />
-                  </Button>
+                  {!sessionsLoading && sessions.length === 0 && !sessionSearch && (
+                    <div className="px-3 pb-2">
+                      <p className="text-[10px] text-muted-foreground text-center py-2">暂无会话，发送消息自动创建</p>
+                    </div>
+                  )}
+                  {!sessionsLoading && sessions.length === 0 && sessionSearch && (
+                    <div className="px-3 pb-2">
+                      <p className="text-[10px] text-muted-foreground text-center py-2">未找到匹配的会话</p>
+                    </div>
+                  )}
                 </div>
 
                 {/* 消息列表 */}

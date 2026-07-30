@@ -53,6 +53,7 @@ def create_session(
 @router.get("/sessions")
 def list_sessions(
     course_id: str = "",
+    search: str = "",
     db: Session = Depends(get_db),
     user: dict = Depends(get_current_user),
 ):
@@ -60,6 +61,17 @@ def list_sessions(
     q = db.query(AISession).filter(AISession.user_id == user["sub"])
     if course_id:
         q = q.filter(AISession.course_id == course_id)
+    if search:
+        # 搜索会话标题 或 会话中的消息内容
+        from sqlalchemy import or_
+        matching_message_sids = db.query(AIMessage.session_id).filter(
+            AIMessage.content.contains(search)
+        ).distinct().all()
+        msg_sid_set = {m[0] for m in matching_message_sids}
+        q = q.filter(or_(
+            AISession.title.contains(search),
+            AISession.id.in_(msg_sid_set) if msg_sid_set else AISession.id == None,
+        ))
     sessions = q.order_by(AISession.updated_at.desc()).all()
     return {"code": 0, "data": [_session_out(s) for s in sessions]}
 
