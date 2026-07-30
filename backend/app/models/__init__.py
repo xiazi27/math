@@ -159,6 +159,7 @@ class Question(Base):
     id = Column(String, primary_key=True, default=_uid)
     asker_id = Column(String, ForeignKey("users.id"), nullable=False)
     section_id = Column(String, ForeignKey("sections.id"), nullable=True)
+    class_id = Column(String, ForeignKey("classes.id"), nullable=True)
     title = Column(String, nullable=False)
     content = Column(Text, nullable=False)
     type = Column(String, default="teacher")
@@ -179,6 +180,28 @@ class Answer(Base):
     is_follow_up = Column(Boolean, default=False)
     created_at = Column(DateTime, default=_now)
     updated_at = Column(DateTime, default=_now, onupdate=_now)
+
+
+# ================================================================
+# 课程教师 & 班级教师
+# ================================================================
+
+class CourseTeacher(Base):
+    __tablename__ = "course_teachers"
+    id = Column(String, primary_key=True, default=_uid)
+    course_id = Column(String, ForeignKey("courses.id", ondelete="CASCADE"), nullable=False)
+    teacher_id = Column(String, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=_now)
+    __table_args__ = (UniqueConstraint("course_id", "teacher_id"),)
+
+
+class ClassTeacher(Base):
+    __tablename__ = "class_teachers"
+    id = Column(String, primary_key=True, default=_uid)
+    class_id = Column(String, ForeignKey("classes.id", ondelete="CASCADE"), nullable=False)
+    teacher_id = Column(String, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, default=_now)
+    __table_args__ = (UniqueConstraint("class_id", "teacher_id"),)
 
 
 # ================================================================
