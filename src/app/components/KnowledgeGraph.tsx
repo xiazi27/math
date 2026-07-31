@@ -1,28 +1,12 @@
-// 知识图谱可视化 — D3 力导向布局 + SVG 渲染
-import { useEffect, useRef, useState, useCallback } from 'react';
+// 知识图谱可视化 — 层次化有向图（Sugiyama 布局）
+// 拓扑排序分层 → 最小化交叉 → 自上而下的前置依赖关系
+import { useEffect, useRef, useState, useMemo } from 'react';
 import * as d3 from 'd3';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { ZoomIn, ZoomOut, RotateCcw, Sparkles } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, Sparkles, ChevronRight } from 'lucide-react';
 import type { KnowledgeNode } from '../lib/types';
-
-interface GraphNode extends d3.SimulationNodeDatum {
-  id: string;
-  name: string;
-  type: string;
-  difficulty: string;
-  description: string;
-  prerequisites: string[];
-  radius: number;
-  // d3-force 会写入 x, y, vx, vy
-}
-
-interface GraphLink extends d3.SimulationLinkDatum<GraphNode> {
-  source: string;
-  target: string;
-  // d3-force 会 resolve 为 node 引用
-}
 
 interface KnowledgeGraphProps {
   nodes: KnowledgeNode[];
@@ -30,262 +14,329 @@ interface KnowledgeGraphProps {
   onNodeClick?: (nodeId: string) => void;
 }
 
-const TYPE_STYLE: Record<string, { bg: string; stroke: string; text: string; fill: string }> = {
-  concept:     { bg: '#eff6ff', stroke: '#3b82f6', text: '#1e40af', fill: '#60a5fa' },
-  theorem:     { bg: '#fffbeb', stroke: '#f59e0b', text: '#92400e', fill: '#fbbf24' },
-  method:      { bg: '#ecfdf5', stroke: '#10b981', text: '#065f46', fill: '#34d399' },
-  application: { bg: '#f5f3ff', stroke: '#8b5cf6', text: '#5b21b6', fill: '#a78bfa' },
+const TYPE_STYLE: Record<string, string> = {
+  concept:     '#60a5fa',
+  theorem:     '#fbbf24',
+  method:      '#34d399',
+  application: '#a78bfa',
 };
-const DEFAULT_STYLE = TYPE_STYLE.concept;
 const TYPE_LABEL: Record<string, string> = {
   concept: '概念', theorem: '定理', method: '方法', application: '应用',
 };
 const DIFF_LABEL: Record<string, string> = {
   beginner: '入门', intermediate: '中级', advanced: '高级',
 };
-const DIFF_COLOR: Record<string, string> = {
-  beginner: '#22c55e', intermediate: '#f59e0b', advanced: '#ef4444',
+const DIFF_ICON: Record<string, string> = {
+  beginner: '🟢', intermediate: '🟡', advanced: '🔴',
 };
+
+interface LayerNode {
+  id: string; name: string; type: string; difficulty: string;
+  description: string; x: number; y: number; layer: number;
+  indexInLayer: number;
+}
+
+interface LayerEdge {
+  source: string; target: string;
+  sourceLayer: number; targetLayer: number;
+}
+
+// —— Sugiyama 分层算法 ——
+function computeLayout(
+  nodes: KnowledgeNode[],
+  edges: { source: string; target: string }[],
+  _nodeW: number, _nodeH: number,
+  _layerGap: number, _nodeGap: number,
+): { layoutNodes: LayerNode[]; layoutEdges: LayerEdge[]; maxLayer: number } {
+  if (nodes.length === 0) return { layoutNodes: [], layoutEdges: [], maxLayer: 0 };
+
+  const edgeList = edges.length > 0 ? edges : [];
+
+  // 1. 拓扑排序分层（最长路径法）
+  const children = new Map<string, string[]>();
+  const parents = new Map<string, string[]>();
+  nodes.forEach(n => { children.set(n.id, []); parents.set(n.id, []); });
+  edgeList.forEach(e => {
+    children.get(e.source)?.push(e.target);
+    parents.get(e.target)?.push(e.source);
+  });
+
+  const layer = new Map<string, number>();
+  const assigned = new Set<string>();
+
+  // 入度 0 的放第 0 层
+  let queue = nodes.filter(n => (parents.get(n.id)?.length || 0) === 0);
+  queue.forEach(n => { layer.set(n.id, 0); assigned.add(n.id); });
+
+  while (queue.length > 0) {
+    const next: typeof queue = [];
+    queue.forEach(n => {
+      (children.get(n.id) || []).forEach(childId => {
+        if (assigned.has(childId)) return;
+        const allParentsAssigned = (parents.get(childId) || []).every(p => assigned.has(p));
+        if (allParentsAssigned) {
+          let maxParentLayer = 0;
+          (parents.get(childId) || []).forEach(p => {
+            maxParentLayer = Math.max(maxParentLayer, (layer.get(p) || 0));
+          });
+          layer.set(childId, maxParentLayer + 1);
+          assigned.add(childId);
+          next.push(nodes.find(n => n.id === childId)!);
+        }
+      });
+    });
+    queue = next;
+  }
+
+  // 未分配的放在最深层
+  let maxLayer = 0;
+  nodes.forEach(n => {
+    if (!assigned.has(n.id)) { layer.set(n.id, 999); assigned.add(n.id); }
+    maxLayer = Math.max(maxLayer, layer.get(n.id) || 0);
+  });
+
+  // 2. 层内排序 — 重心法减少交叉
+  const layers: string[][] = [];
+  for (let i = 0; i <= maxLayer; i++) {
+    const ids = nodes.filter(n => layer.get(n.id) === i).map(n => n.id);
+    // 按父节点的平均位置排序
+    ids.sort((a, b) => {
+      const pa = parents.get(a) || [];
+      const pb = parents.get(b) || [];
+      const avgA = pa.length ? pa.reduce((s, p) => s + (layer.get(p) || 0), 0) / pa.length : 0;
+      const avgB = pb.length ? pb.reduce((s, p) => s + (layer.get(p) || 0), 0) / pb.length : 0;
+      return avgA - avgB;
+    });
+    // 同层内按子节点数量排序
+    ids.sort((a, b) => (children.get(b)?.length || 0) - (children.get(a)?.length || 0));
+    layers.push(ids);
+  }
+
+  // 3. 坐标计算
+  const layoutNodes: LayerNode[] = [];
+  const nodeW = 160, nodeH = 48, hGap = 60, vGap = 100;
+
+  layers.forEach((layerIds, li) => {
+    const totalW = (layerIds.length - 1) * (nodeW + hGap);
+    const startX = totalW / 2;
+    layerIds.forEach((nid, ni) => {
+      const node = nodes.find(n => n.id === nid)!;
+      layoutNodes.push({
+        ...node,
+        x: ni * (nodeW + hGap) - startX,
+        y: li * (nodeH + vGap) + 40,
+        layer: li,
+        indexInLayer: ni,
+      });
+    });
+  });
+
+  // 4. 边
+  const layoutEdges: LayerEdge[] = edgeList.map(e => ({
+    source: e.source,
+    target: e.target,
+    sourceLayer: layer.get(e.source) || 0,
+    targetLayer: layer.get(e.target) || 0,
+  }));
+
+  return { layoutNodes, layoutEdges, maxLayer };
+}
 
 export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const [selectedNode, setSelectedNode] = useState<KnowledgeNode | null>(null);
-  const simRef = useRef<d3.Simulation<GraphNode, GraphLink> | null>(null);
+  const [selectedNode, setSelectedNode] = useState<(KnowledgeNode & { layer?: number }) | null>(null);
+  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
-  // 计算节点半径（根据连接数）
-  const getRadius = useCallback((id: string): number => {
-    if (!edges || edges.length === 0) return 28;
-    const degree = edges.filter(e => e.source === id || e.target === id).length;
-    return Math.max(22, Math.min(42, 20 + degree * 3.5));
-  }, [edges]);
+  // 计算布局
+  const { layoutNodes, layoutEdges, maxLayer } = useMemo(
+    () => computeLayout(nodes, edges || [], 160, 48, 100, 60),
+    [nodes, edges]
+  );
 
+  const nodeMap = useMemo(() => new Map(layoutNodes.map(n => [n.id, n])), [layoutNodes]);
+  const svgW = 1200;
+  const svgH = Math.max(600, (maxLayer + 1) * 150 + 120);
+
+  // 节点矩形参数
+  const NODE_W = 160;
+  const NODE_H = 48;
+  const NODE_R = 10;
+
+  // 绘制
   useEffect(() => {
-    if (!containerRef.current || nodes.length === 0) return;
-
-    const container = containerRef.current;
-    const w = container.clientWidth;
-    const h = Math.max(520, window.innerHeight * 0.58);
-
-    // 清除旧 SVG
-    const svgEl = svgRef.current;
-    if (!svgEl) return;
-    svgEl.innerHTML = '';
-
-    const svg = d3.select(svgEl)
-      .attr('viewBox', `0 0 ${w} ${h}`)
-      .attr('width', w)
-      .attr('height', h);
-
-    // 渐变定义
-    const defs = svg.append('defs');
-    const grad = defs.append('linearGradient')
-      .attr('id', 'edge-grad')
-      .attr('gradientUnits', 'userSpaceOnUse');
-    grad.append('stop').attr('offset', '0%').attr('stop-color', '#cbd5e1');
-    grad.append('stop').attr('offset', '100%').attr('stop-color', '#94a3b8');
+    if (!svgRef.current || layoutNodes.length === 0) return;
+    const svg = d3.select(svgRef.current);
+    svg.selectAll('*').remove();
 
     // 缩放容器
-    const g = svg.append('g');
+    const g = svg.append('g').attr('class', 'main-g');
 
-    // 缩放行为
     const zoom = d3.zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.2, 4])
+      .scaleExtent([0.3, 2.5])
       .on('zoom', (event) => { g.attr('transform', event.transform.toString()); });
     svg.call(zoom);
-    // 初始适应
-    svg.call(zoom.transform, d3.zoomIdentity.translate(w / 2, h / 2).scale(0.85).translate(-w / 2, -h / 2));
 
-    // 构建图数据
-    const graphNodes: GraphNode[] = nodes.map(n => ({
-      id: n.id,
-      name: n.name,
-      type: n.type || 'concept',
-      difficulty: (n as any).difficulty || 'intermediate',
-      description: n.description || '',
-      prerequisites: n.prerequisites || [],
-      radius: getRadius(n.id),
-    }));
-    const nodeMap = new Map(graphNodes.map(n => [n.id, n]));
+    // 初始适配
+    const containerW = containerRef.current?.clientWidth || 1000;
+    const initScale = Math.min(1, containerW / 1100);
+    svg.call(zoom.transform, d3.zoomIdentity.translate(
+      (containerW - svgW * initScale) / 2,
+      20
+    ).scale(initScale));
 
-    const graphLinks: GraphLink[] = [];
-    const edgeList = edges && edges.length > 0 ? edges : [];
-    edgeList.forEach(e => {
-      if (nodeMap.has(e.source) && nodeMap.has(e.target)) {
-        graphLinks.push({ source: e.source, target: e.target });
-      }
-    });
+    // defs
+    const defs = svg.append('defs');
 
-    // 力模拟
-    const sim = d3.forceSimulation<GraphNode>(graphNodes)
-      .force('link', d3.forceLink<GraphNode, GraphLink>(graphLinks)
-        .id(d => d.id)
-        .distance(d => {
-          const s = nodeMap.get((d.source as any).id || d.source);
-          const t = nodeMap.get((d.target as any).id || d.target);
-          return ((s?.radius || 28) + (t?.radius || 28)) * 2.8;
-        })
-        .strength(0.4))
-      .force('charge', d3.forceManyBody().strength(-500))
-      .force('center', d3.forceCenter(w / 2, h / 2))
-      .force('collision', d3.forceCollide<GraphNode>().radius(d => d.radius + 20))
-      .force('x', d3.forceX(w / 2).strength(0.03))
-      .force('y', d3.forceY(h / 2).strength(0.03));
+    // 阴影
+    const filter = defs.append('filter').attr('id', 'shadow').attr('x', '-20%').attr('y', '-20%').attr('width', '140%').attr('height', '140%');
+    filter.append('feDropShadow').attr('dx', 0).attr('dy', 2).attr('stdDeviation', 3).attr('flood-color', '#00000015');
 
-    simRef.current = sim;
-
-    // 箭头 marker
+    // 箭头
     defs.append('marker')
-      .attr('id', 'arrowhead')
-      .attr('viewBox', '0 -5 10 10')
-      .attr('refX', 8)
-      .attr('refY', 0)
-      .attr('markerWidth', 8)
-      .attr('markerHeight', 8)
-      .attr('orient', 'auto')
-      .append('path')
-      .attr('d', 'M0,-5L10,0L0,5')
-      .attr('fill', '#94a3b8');
+      .attr('id', 'arrow').attr('viewBox', '0 -5 10 10').attr('refX', 9).attr('refY', 0)
+      .attr('markerWidth', 7).attr('markerHeight', 7).attr('orient', 'auto')
+      .append('path').attr('d', 'M0,-4L10,0L0,4').attr('fill', '#3b82f6').attr('fill-opacity', 0.6);
 
-    // 画边
-    const link = g.append('g')
-      .selectAll<SVGLineElement, GraphLink>('line')
-      .data(graphLinks)
-      .join('line')
-      .attr('stroke', '#cbd5e1')
-      .attr('stroke-width', 2)
-      .attr('stroke-opacity', 0.7)
-      .attr('marker-end', 'url(#arrowhead)');
+    // —— 连接线：从源节点底部画到目标节点顶部，使用阶梯折线 ——
+    const edgeGroup = g.append('g').attr('class', 'edges');
 
-    // 画节点组
-    const nodeG = g.append('g')
-      .selectAll<SVGGElement, GraphNode>('g')
-      .data(graphNodes)
-      .join('g')
-      .style('cursor', 'pointer')
-      .call(d3.drag<SVGGElement, GraphNode>()
-        .on('start', (event, d) => {
-          if (!event.active) sim.alphaTarget(0.3).restart();
-          d.fx = d.x; d.fy = d.y;
-        })
-        .on('drag', (event, d) => { d.fx = event.x; d.fy = event.y; })
-        .on('end', (event, d) => {
-          if (!event.active) sim.alphaTarget(0);
-          d.fx = null; d.fy = null;
-        })
-      );
+    layoutEdges.forEach(edge => {
+      const s = nodeMap.get(edge.source);
+      const t = nodeMap.get(edge.target);
+      if (!s || !t) return;
+      if (edge.targetLayer === edge.sourceLayer) return; // 跳过同层边
 
-    // 节点圆（外围发光环）
-    nodeG.append('circle')
-      .attr('r', d => d.radius + 4)
-      .attr('fill', 'none')
-      .attr('stroke', d => (TYPE_STYLE[d.type] || DEFAULT_STYLE).stroke)
-      .attr('stroke-width', 0)
-      .attr('stroke-opacity', 0)
-      .attr('class', 'node-halo');
+      const x1 = s.x, y1 = s.y + NODE_H / 2;
+      const x2 = t.x, y2 = t.y - NODE_H / 2;
+      const midY = (y1 + y2) / 2;
 
-    // 节点主体
-    nodeG.append('circle')
-      .attr('r', d => d.radius)
-      .attr('fill', d => (TYPE_STYLE[d.type] || DEFAULT_STYLE).fill)
-      .attr('stroke', '#fff')
-      .attr('stroke-width', 2.5)
-      .attr('filter', 'url(#shadow)');
+      // 阶梯路径：竖 → 横 → 竖
+      const path = d3.path();
+      path.moveTo(x1, y1);
+      path.lineTo(x1, midY);
+      path.lineTo(x2, midY);
+      path.lineTo(x2, y2);
 
-    // 节点名称
-    nodeG.append('text')
-      .text(d => d.name.length > 8 ? d.name.slice(0, 8) + '…' : d.name)
-      .attr('text-anchor', 'middle')
-      .attr('dy', d => d.radius + 16)
-      .attr('fill', '#334155')
-      .attr('font-size', '12px')
-      .attr('font-family', '"PingFang SC","Microsoft YaHei",sans-serif')
-      .attr('font-weight', '500')
-      .style('pointer-events', 'none');
+      const isRelated = selectedNode &&
+        (edge.source === selectedNode.id || edge.target === selectedNode.id);
 
-    // 阴影滤镜
-    const filter = defs.append('filter').attr('id', 'shadow').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
-    filter.append('feDropShadow').attr('dx', 0).attr('dy', 2).attr('stdDeviation', 3).attr('flood-color', '#00000020');
-
-    // 点击处理
-    nodeG.on('click', (event, d) => {
-      event.stopPropagation();
-      const node = nodes.find(n => n.id === d.id);
-      if (node) setSelectedNode(node);
-      onNodeClick?.(d.id);
+      edgeGroup.append('path')
+        .attr('d', path.toString())
+        .attr('fill', 'none')
+        .attr('stroke', isRelated ? '#3b82f6' : '#93c5fd')
+        .attr('stroke-width', isRelated ? 2.5 : 1.5)
+        .attr('stroke-opacity', isRelated ? 1 : 0.5)
+        .attr('marker-end', 'url(#arrow)');
     });
 
-    // hover 效果
-    nodeG.on('mouseenter', function () {
-      d3.select(this).select('.node-halo')
-        .attr('stroke-width', 3)
-        .attr('stroke-opacity', 0.3);
-      d3.select(this).select('circle:nth-child(2)')
-        .attr('stroke-width', 3);
-    });
-    nodeG.on('mouseleave', function () {
-      d3.select(this).select('.node-halo')
-        .attr('stroke-width', 0)
-        .attr('stroke-opacity', 0);
-      d3.select(this).select('circle:nth-child(2)')
-        .attr('stroke-width', 2.5);
+    // —— 节点卡片 ——
+    const nodeGroup = g.append('g').attr('class', 'nodes');
+
+    layoutNodes.forEach(ln => {
+      const style = TYPE_STYLE[ln.type] || '#60a5fa';
+      const isHovered = hoveredNode === ln.id;
+      const isSelected = selectedNode?.id === ln.id;
+      const { x, y } = ln;
+      const rx = x - NODE_W / 2;
+      const ry = y - NODE_H / 2;
+
+      const card = nodeGroup.append('g')
+        .attr('transform', `translate(${rx},${ry})`)
+        .attr('class', 'node-card')
+        .style('cursor', 'pointer');
+
+      // 背景矩形
+      card.append('rect')
+        .attr('width', NODE_W).attr('height', NODE_H)
+        .attr('rx', NODE_R).attr('ry', NODE_R)
+        .attr('fill', isSelected ? style : '#fff')
+        .attr('stroke', isSelected || isHovered ? style : '#e2e8f0')
+        .attr('stroke-width', isSelected ? 2.5 : isHovered ? 2 : 1.5)
+        .attr('filter', 'url(#shadow)');
+
+      // 左侧类型色条
+      card.append('rect')
+        .attr('width', 5).attr('height', NODE_H)
+        .attr('rx', NODE_R).attr('ry', NODE_R)
+        .attr('fill', style)
+        .attr('clip-path', 'inset(0 0 0 0)');
+
+      // 标签
+      card.append('text')
+        .attr('x', 16).attr('y', 18)
+        .text(ln.name.length > 10 ? ln.name.slice(0, 10) + '…' : ln.name)
+        .attr('fill', isSelected ? '#fff' : '#1e293b')
+        .attr('font-size', '13px')
+        .attr('font-weight', '600')
+        .attr('font-family', '"PingFang SC","Microsoft YaHei",sans-serif');
+
+      // 类型标签
+      card.append('text')
+        .attr('x', 16).attr('y', 36)
+        .text(`${TYPE_LABEL[ln.type] || ''} · ${DIFF_LABEL[ln.difficulty] || ''}`)
+        .attr('fill', isSelected ? 'rgba(255,255,255,0.7)' : '#94a3b8')
+        .attr('font-size', '11px')
+        .attr('font-family', '"PingFang SC","Microsoft YaHei",sans-serif');
+
+      // 入度/出度指示
+      const parentCount = layoutEdges.filter(e => e.target === ln.id && e.targetLayer !== e.sourceLayer).length;
+      const childCount = layoutEdges.filter(e => e.source === ln.id && e.targetLayer !== e.sourceLayer).length;
+
+      if (childCount > 0) {
+        card.append('circle').attr('cx', NODE_W - 14).attr('cy', 14).attr('r', 8)
+          .attr('fill', isSelected ? 'rgba(255,255,255,0.2)' : style + '20');
+        card.append('text').attr('x', NODE_W - 14).attr('y', 16)
+          .text(String(childCount))
+          .attr('text-anchor', 'middle')
+          .attr('fill', isSelected ? '#fff' : style)
+          .attr('font-size', '10px').attr('font-weight', '600');
+      }
+      if (parentCount > 0) {
+        card.append('circle').attr('cx', NODE_W - 14).attr('cy', 36).attr('r', 8)
+          .attr('fill', isSelected ? 'rgba(255,255,255,0.2)' : '#f1f5f9');
+        card.append('text').attr('x', NODE_W - 14).attr('y', 38)
+          .text(String(parentCount))
+          .attr('text-anchor', 'middle')
+          .attr('fill', isSelected ? '#fff' : '#94a3b8')
+          .attr('font-size', '10px').attr('font-weight', '600');
+      }
+
+      // 交互
+      card.on('click', (event) => {
+        event.stopPropagation();
+        setSelectedNode(ln);
+        onNodeClick?.(ln.id);
+      });
+      card.on('mouseenter', () => setHoveredNode(ln.id));
+      card.on('mouseleave', () => setHoveredNode(null));
     });
 
-    // 点击空白取消选择
     svg.on('click', () => setSelectedNode(null));
 
-    // tick
-    sim.on('tick', () => {
-      link
-        .attr('x1', d => (d.source as GraphNode).x!)
-        .attr('y1', d => (d.source as GraphNode).y!)
-        .attr('x2', d => {
-          const s = d.source as GraphNode;
-          const t = d.target as GraphNode;
-          const dx = t.x! - s.x!;
-          const dy = t.y! - s.y!;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          return t.x! - (dx / dist) * (t.radius + 8);
-        })
-        .attr('y2', d => {
-          const s = d.source as GraphNode;
-          const t = d.target as GraphNode;
-          const dx = t.x! - s.x!;
-          const dy = t.y! - s.y!;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          return t.y! - (dy / dist) * (t.radius + 8);
-        });
+  }, [layoutNodes, layoutEdges, selectedNode, hoveredNode, onNodeClick, nodeMap, svgW, maxLayer]);
 
-      nodeG.attr('transform', d => `translate(${d.x},${d.y})`);
-    });
-
-    return () => { sim.stop(); };
-  }, [nodes, edges, getRadius]);
-
-  // 缩放按钮
+  // 缩放控制
   const handleZoom = (dir: 'in' | 'out' | 'reset') => {
     const svg = d3.select(svgRef.current!);
-    const container = containerRef.current;
-    if (!container) return;
-    const w = container.clientWidth;
-    const h = Math.max(520, window.innerHeight * 0.58);
-
+    const cw = containerRef.current?.clientWidth || 1000;
     if (dir === 'reset') {
-      svg.transition().duration(300).call(
-        (d3.zoom<SVGSVGElement, unknown>() as any).transform,
-        d3.zoomIdentity.translate(w / 2, h / 2).scale(0.85).translate(-w / 2, -h / 2)
-      );
+      const initScale = Math.min(1, cw / 1100);
+      svg.transition().duration(400)
+        .call((d3.zoom<SVGSVGElement, unknown>() as any).transform,
+          d3.zoomIdentity.translate((cw - svgW * initScale) / 2, 20).scale(initScale));
     } else {
-      svg.transition().duration(300).call(
-        (d3.zoom<SVGSVGElement, unknown>() as any).scaleBy,
-        dir === 'in' ? 1.3 : 0.7
-      );
+      svg.transition().duration(200)
+        .call((d3.zoom<SVGSVGElement, unknown>() as any).scaleBy, dir === 'in' ? 1.3 : 0.75);
     }
   };
 
-  // 选中节点关联的边
-  const relatedEdges = selectedNode && edges
-    ? edges.filter(e => e.source === selectedNode.id || e.target === selectedNode.id)
+  // 选中节点的上下游
+  const upstream = selectedNode
+    ? layoutEdges.filter(e => e.target === selectedNode.id).map(e => nodeMap.get(e.source)).filter(Boolean)
+    : [];
+  const downstream = selectedNode
+    ? layoutEdges.filter(e => e.source === selectedNode.id).map(e => nodeMap.get(e.target)).filter(Boolean)
     : [];
 
   return (
@@ -296,17 +347,18 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
             <div>
               <CardTitle className="text-lg">知识图谱</CardTitle>
               <p className="text-sm text-muted-foreground mt-0.5">
-                {nodes.length} 个知识点 · {edges?.length || 0} 条关联 · 可拖拽/滚轮缩放
+                {nodes.length} 个知识点 · {edges?.length || 0} 条依赖关系
+                · 前→后 表示学习路径
               </p>
             </div>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('out')}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('out')} title="缩小">
                 <ZoomOut className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('in')}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('in')} title="放大">
                 <ZoomIn className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('reset')}>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleZoom('reset')} title="重置视图">
                 <RotateCcw className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -314,36 +366,28 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
         </CardHeader>
         <CardContent className="p-0">
           {/* 图例 */}
-          <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-1">
-            {Object.entries(TYPE_LABEL).map(([type, label]) => {
-              const s = TYPE_STYLE[type];
-              return (
-                <div key={type} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <div className="w-3 h-3 rounded-full border-2 border-white shadow-sm" style={{ backgroundColor: s.fill }} />
-                  {label}
-                </div>
-              );
-            })}
-            <span className="text-muted-foreground/30">|</span>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              {['beginner', 'intermediate', 'advanced'].map(d => (
-                <span key={d} className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: DIFF_COLOR[d] }} />
-                  {DIFF_LABEL[d]}
-                </span>
-              ))}
-              <span className="text-muted-foreground/40 ml-1">← 难度</span>
-            </div>
+          <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-1 text-xs text-muted-foreground">
+            {Object.entries(TYPE_LABEL).map(([type, label]) => (
+              <div key={type} className="flex items-center gap-1.5">
+                <div className="w-3 h-3 rounded-sm" style={{ backgroundColor: TYPE_STYLE[type] }} />
+                {label}
+              </div>
+            ))}
+            <span className="text-border">|</span>
+            <span>← 基础（先修）</span>
+            <ChevronRight className="h-3 w-3" />
+            <span>进阶（后继）→</span>
           </div>
 
-          <div ref={containerRef} className="relative bg-slate-50/50">
-            <svg ref={svgRef} className="w-full block" style={{ minHeight: 520 }} />
+          <div ref={containerRef} className="relative bg-gradient-to-b from-slate-50 to-white">
+            <svg ref={svgRef} className="w-full block" viewBox={`0 0 ${svgW} ${svgH}`}
+              style={{ minHeight: Math.max(520, (maxLayer + 1) * 150 + 120) }} />
             {nodes.length === 0 && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="text-center text-muted-foreground">
                   <Sparkles className="h-10 w-10 mx-auto mb-2 opacity-20" />
                   <p className="text-sm">暂无知识点</p>
-                  <p className="text-xs mt-1">点击"AI 生成"自动构建</p>
+                  <p className="text-xs mt-1">点击"AI 生成"自动构建知识图谱</p>
                 </div>
               </div>
             )}
@@ -356,17 +400,15 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
         <Card className="border shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200">
           <CardHeader className="pb-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="w-3.5 h-3.5 rounded-full ring-2 ring-white shadow-sm"
-                style={{ backgroundColor: TYPE_STYLE[selectedNode.type]?.fill || DEFAULT_STYLE.fill }} />
+              <div className="w-3.5 h-3.5 rounded-sm" style={{ backgroundColor: TYPE_STYLE[selectedNode.type] || '#60a5fa' }} />
               <CardTitle className="text-base">{selectedNode.name}</CardTitle>
               <Badge variant="secondary" className="text-xs">{TYPE_LABEL[selectedNode.type] || '知识点'}</Badge>
-              <Badge variant="outline" className="text-xs"
-                style={{ borderColor: DIFF_COLOR[(selectedNode as any).difficulty] || '#f59e0b', color: DIFF_COLOR[(selectedNode as any).difficulty] }}>
-                {DIFF_LABEL[(selectedNode as any).difficulty] || '中级'}
-              </Badge>
-              <span className="text-xs text-muted-foreground ml-auto">
-                {relatedEdges.length} 条关联
-              </span>
+              <Badge variant="outline" className="text-xs">{DIFF_LABEL[(selectedNode as any).difficulty] || '中级'}</Badge>
+              {selectedNode.layer !== undefined && (
+                <span className="text-xs text-muted-foreground ml-auto">
+                  第 {selectedNode.layer + 1} 层 · {upstream.length} 个前置 · {downstream.length} 个后继
+                </span>
+              )}
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -374,23 +416,36 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
               {selectedNode.description || '暂无描述'}
             </p>
 
-            {relatedEdges.length > 0 && (
+            {upstream.length > 0 && (
               <div>
-                <h4 className="text-xs font-medium mb-1.5 text-muted-foreground">关联知识点</h4>
+                <h4 className="text-xs font-medium mb-1.5 text-muted-foreground">
+                  前置知识（需先掌握）
+                </h4>
                 <div className="flex flex-wrap gap-1.5">
-                  {relatedEdges.map(e => {
-                    const targetId = e.source === selectedNode!.id ? e.target : e.source;
-                    const targetNode = nodes.find(n => n.id === targetId);
-                    return targetNode ? (
-                      <Badge key={e.source + e.target} variant="outline" className="text-xs cursor-pointer hover:bg-accent transition-colors"
-                        onClick={() => {
-                          const next = nodes.find(n => n.id === targetNode.id);
-                          if (next) setSelectedNode(next);
-                        }}>
-                        {e.source === selectedNode!.id ? '→ ' : '← '}{targetNode.name}
-                      </Badge>
-                    ) : null;
-                  })}
+                  {upstream.map(un => un && (
+                    <Badge key={un.id} variant="outline"
+                      className="text-xs cursor-pointer hover:bg-accent transition-colors border-blue-200"
+                      onClick={() => setSelectedNode(un)}>
+                      ← {un.name}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {downstream.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium mb-1.5 text-muted-foreground">
+                  后继知识（可继续学习）
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {downstream.map(dn => dn && (
+                    <Badge key={dn.id} variant="outline"
+                      className="text-xs cursor-pointer hover:bg-accent transition-colors border-green-200"
+                      onClick={() => setSelectedNode(dn)}>
+                      {dn.name} →
+                    </Badge>
+                  ))}
                 </div>
               </div>
             )}
