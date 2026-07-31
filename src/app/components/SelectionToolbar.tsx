@@ -1,5 +1,5 @@
 // 选中文字浮动工具条 — 选中后弹出 [问AI] [问老师]
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Bot, User } from 'lucide-react';
 
 interface SelectionToolbarProps {
@@ -12,6 +12,7 @@ export function SelectionToolbar({ containerRef, onAskAI, onAskTeacher }: Select
   const [visible, setVisible] = useState(false);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [quotedText, setQuotedText] = useState('');
+  const toolbarRef = useRef<HTMLDivElement>(null);
 
   const handleMouseUp = useCallback(() => {
     setTimeout(() => {
@@ -52,10 +53,14 @@ export function SelectionToolbar({ containerRef, onAskAI, onAskTeacher }: Select
     return () => document.removeEventListener('mouseup', handleMouseUp);
   }, [handleMouseUp]);
 
-  // 点击其他地方关闭
+  // 点击工具栏外部关闭
   useEffect(() => {
     if (!visible) return;
-    const hide = () => setVisible(false);
+    const hide = (e: MouseEvent) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+        setVisible(false);
+      }
+    };
     document.addEventListener('mousedown', hide);
     return () => document.removeEventListener('mousedown', hide);
   }, [visible]);
@@ -64,6 +69,7 @@ export function SelectionToolbar({ containerRef, onAskAI, onAskTeacher }: Select
 
   return (
     <div
+      ref={toolbarRef}
       className="fixed z-50 -translate-x-1/2 -translate-y-full animate-in fade-in zoom-in-95 duration-150"
       style={{ left: pos.x, top: pos.y }}
     >
