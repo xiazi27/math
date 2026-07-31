@@ -88,7 +88,7 @@ export function KnowledgeGraphView({
         <h1 className="text-3xl mb-2">{t("knowledgeGraph.title")}</h1>
         <p className="text-muted-foreground">
           {nodes.length > 0
-            ? `共 ${nodes.length} 个知识点，${edges?.length || 0} 条关系`
+            ? `共 ${nodes.length} 个知识点，${edges?.length || 0} 条关系 · 圆形节点可拖拽`
             : '点击"AI 生成"自动分析课程内容构建知识图谱'}
         </p>
       </div>
