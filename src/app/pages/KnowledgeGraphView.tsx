@@ -13,11 +13,12 @@ interface KnowledgeGraphViewProps {
   userRole?: string;
   onGenerate?: () => Promise<void>;
   generating?: boolean;
+  onNodeClick?: (nodeId: string) => void;
   onBack: () => void;
 }
 
 export function KnowledgeGraphView({
-  courseId, nodes, edges, userRole, onGenerate, generating, onBack,
+  courseId, nodes, edges, userRole, onGenerate, generating, onNodeClick, onBack,
 }: KnowledgeGraphViewProps) {
   const { t } = useTranslation();
   const canGenerate = userRole === 'teacher' || userRole === 'admin';
@@ -50,7 +51,7 @@ export function KnowledgeGraphView({
         </p>
       </div>
 
-      <KnowledgeGraph nodes={nodes} edges={edges} />
+      <KnowledgeGraph nodes={nodes} edges={edges} onNodeClick={onNodeClick} />
     </div>
   );
 }

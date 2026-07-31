@@ -1,6 +1,6 @@
 // 数学课程交互式学习平台 - 主应用
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
@@ -238,15 +238,16 @@ function QuestionDetailRouteWrapper({
 
 // 知识图谱路由包装组件 —— 从后端 API 加载图谱数据
 function KnowledgeGraphRouteWrapper({
-  courseId, apiCourses, userRole, onBack,
+  courseId, apiCourses, userRole, onBack, navigate,
 }: {
-  courseId: string; apiCourses: CourseType[]; userRole: string; onBack: () => void;
+  courseId: string; apiCourses: CourseType[]; userRole: string; onBack: () => void; navigate: (route: string) => void;
 }) {
   const { t } = useTranslation();
   const [nodes, setNodes] = useState<KnowledgeNode[]>([]);
   const [edges, setEdges] = useState<{ source: string; target: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const nodeMetaRef = useRef<Map<string, { chapterId?: string; sectionId?: string }>>(new Map());
 
   const loadGraph = async () => {
     setLoading(true);
@@ -255,20 +256,32 @@ function KnowledgeGraphRouteWrapper({
       const data = res.data?.data;
       const rawNodes = data?.nodes || [];
       const rawEdges = data?.edges || [];
-      setNodes(rawNodes.map((n: any) => ({
-        id: n.id,
-        courseId,
-        chapterId: n.chapterId,
-        name: n.name,
-        type: n.type || 'concept',
-        description: n.description || '',
-        prerequisites: [] as string[],
-        relatedExercises: [] as string[],
-        masteryLevel: n.masteryLevel,
-      })));
+      const meta = new Map<string, { chapterId?: string; sectionId?: string }>();
+      setNodes(rawNodes.map((n: any) => {
+        meta.set(n.id, { chapterId: n.chapterId, sectionId: n.sectionId });
+        return {
+          id: n.id,
+          courseId,
+          chapterId: n.chapterId || '',
+          name: n.name,
+          type: n.type || 'concept',
+          description: n.description || '',
+          prerequisites: [] as string[],
+          relatedExercises: [] as string[],
+          masteryLevel: n.masteryLevel,
+        };
+      }));
+      nodeMetaRef.current = meta;
       setEdges(rawEdges);
     } catch { /* ignore */ }
     setLoading(false);
+  };
+
+  const handleNodeClick = (nodeId: string) => {
+    const meta = nodeMetaRef.current.get(nodeId);
+    if (meta?.chapterId) {
+      navigate(`/courses/${courseId}?chapter=${meta.chapterId}`);
+    }
   };
 
   useEffect(() => { loadGraph(); }, [courseId]);
@@ -303,6 +316,7 @@ function KnowledgeGraphRouteWrapper({
       userRole={userRole}
       onGenerate={handleGenerate}
       generating={generating}
+      onNodeClick={handleNodeClick}
       onBack={onBack}
     />
   );
@@ -848,6 +862,7 @@ export default function App() {
               courseId={courseId}
               apiCourses={apiCourses}
               userRole={currentUser.role}
+              navigate={(route) => navigate(route)}
               onBack={() => navigate(`/courses/${courseId}`)}
             />
           );
@@ -905,7 +920,10 @@ export default function App() {
         // 处理课程详情页（通用 catch-all，必须在 knowledge-graph/exercises 之后）
         if (currentRoute.startsWith('/courses/')) {
           if (!currentUser) return null;
-          const courseId = currentRoute.replace('/courses/', '');
+          const rawPath = currentRoute.replace('/courses/', '');
+          const [courseId, queryStr] = rawPath.includes('?') ? rawPath.split('?') : [rawPath, ''];
+          const params = new URLSearchParams(queryStr);
+          const initialChapterId = params.get('chapter') || undefined;
           return (
             <CourseDetailView
               courseId={courseId}
@@ -914,6 +932,7 @@ export default function App() {
               loadCourseDetail={loadCourseDetail}
               courseDetail={courseDetail}
               courseDetailLoading={courseDetailLoading}
+              initialChapterId={initialChapterId}
               navigate={navigate}
               t={t}
             />

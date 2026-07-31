@@ -403,6 +403,13 @@ def get_knowledge_graph(
     all_edges = []
     seen_node_ids = set()
 
+    # 构建索引：chapterIndex → chapter, sectionIndex → section
+    ch_list = sorted(chapters, key=lambda c: c.sort_order)
+    ch_sections = {}
+    for ci, ch in enumerate(ch_list):
+        secs = db.query(Section).filter(Section.chapter_id == ch.id).order_by(Section.sort_order).all()
+        ch_sections[ci] = secs
+
     for ch in chapters:
         sections = db.query(Section).filter(Section.chapter_id == ch.id).all()
         for s in sections:
@@ -411,6 +418,13 @@ def get_knowledge_graph(
             for n in snodes:
                 if n.get("id") and n["id"] not in seen_node_ids:
                     seen_node_ids.add(n["id"])
+                    # 解析 chapterIndex/sectionIndex → 实际 ID
+                    ci = n.get("chapterIndex", 0)
+                    si = n.get("sectionIndex", 0)
+                    secs = ch_sections.get(ci, [])
+                    if si < len(secs):
+                        n["chapterId"] = secs[si].chapter_id
+                        n["sectionId"] = secs[si].id
                     all_nodes.append(n)
             for e in sedges:
                 all_edges.append(e)

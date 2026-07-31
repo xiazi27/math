@@ -22,6 +22,7 @@ interface CourseDetailViewProps {
   loadCourseDetail: (id: string) => Promise<void>;
   courseDetail: any;
   courseDetailLoading: boolean;
+  initialChapterId?: string;
   navigate: (route: string) => void;
   t: any;
 }
@@ -33,6 +34,7 @@ export function CourseDetailView({
   loadCourseDetail,
   courseDetail,
   courseDetailLoading,
+  initialChapterId,
   navigate,
   t,
 }: CourseDetailViewProps) {
@@ -43,9 +45,11 @@ export function CourseDetailView({
   // 路由切换时加载详情
   useEffect(() => {
     setLoaded(false);
-    loadCourseDetail(courseId).then(() => setLoaded(true));
-    setCurrentChapterId(undefined);
-  }, [courseId]);
+    loadCourseDetail(courseId).then(() => {
+      setLoaded(true);
+      if (initialChapterId) setCurrentChapterId(initialChapterId);
+    });
+  }, [courseId, initialChapterId]);
 
   // 加载学生班级 ID
   useEffect(() => {
