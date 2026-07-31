@@ -66,7 +66,7 @@ function NodePicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[260px] p-0" align="start">
-        <Command shouldFilter={false}>
+        <Command shouldFilter={false} className="!h-auto max-h-[260px]">
           <div className="flex items-center border-b px-2">
             <Search className="mr-1 h-3.5 w-3.5 flex-shrink-0 opacity-40" />
             <input
@@ -347,15 +347,13 @@ export function KnowledgeGraphView({
                 直接编辑节点和边的 JSON，保存后写入数据库并刷新图谱
               </DialogDescription>
             </DialogHeader>
-            <div className="flex-1 min-h-0">
-            <ScrollArea className="h-full max-h-[55vh] border rounded-lg">
-              <Textarea
-                className="min-h-[400px] font-mono text-xs leading-relaxed border-0 resize-none focus-visible:ring-0"
+            <div className="flex-1 min-h-0 overflow-auto border rounded-lg bg-muted/30">
+              <textarea
+                className="w-full min-h-[400px] font-mono text-xs leading-relaxed p-3 bg-transparent resize-none outline-none"
                 value={jsonText}
                 onChange={e=>setJsonText(e.target.value)}
                 placeholder='{"nodes":[...],"edges":[...]}'
               />
-            </ScrollArea>
             </div>
             <div className="flex justify-end gap-2 pt-3">
               <Button variant="outline" onClick={()=>setJsonOpen(false)}><X className="mr-1 h-3.5 w-3.5"/>取消</Button>
