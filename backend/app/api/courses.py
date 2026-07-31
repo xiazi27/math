@@ -432,6 +432,61 @@ def get_knowledge_graph(
     return {"code": 0, "data": {"nodes": all_nodes, "edges": all_edges}}
 
 
+@router.put("/{course_id}/knowledge-graph")
+def update_knowledge_graph(
+    course_id: str,
+    body: dict,
+    db: Session = Depends(get_db),
+    user: dict = Depends(require_role("teacher", "admin")),
+):
+    """手动更新知识图谱 JSON 源码"""
+    import json
+    course = db.query(Course).filter(Course.id == course_id).first()
+    if not course:
+        return {"code": 1004, "message": "课程不存在", "data": None}
+
+    raw_nodes = body.get("nodes", [])
+    raw_edges = body.get("edges", [])
+
+    # 清除旧数据
+    chapters = db.query(Chapter).filter(Chapter.course_id == course_id).all()
+    for ch in chapters:
+        sections = db.query(Section).filter(Section.chapter_id == ch.id).all()
+        for s in sections:
+            s.knowledge_graph_nodes = None
+            s.knowledge_graph_edges = None
+
+    # 分配节点到 section
+    for node in raw_nodes:
+        ci = node.get("chapterIndex", 0)
+        si = node.get("sectionIndex", 0)
+        if ci < len(chapters):
+            ch = chapters[ci]
+        elif chapters:
+            ch = chapters[0]
+        else:
+            continue
+        secs = db.query(Section).filter(Section.chapter_id == ch.id).order_by(Section.sort_order).all()
+        if si < len(secs):
+            section = secs[si]
+        elif secs:
+            section = secs[0]
+        else:
+            continue
+        existing = section.knowledge_graph_nodes or []
+        existing.append(node)
+        section.knowledge_graph_nodes = existing
+
+    # 边存到第一个 section
+    if chapters and raw_edges:
+        first_s = db.query(Section).filter(Section.chapter_id == chapters[0].id).order_by(Section.sort_order).first()
+        if first_s:
+            first_s.knowledge_graph_edges = raw_edges
+
+    db.commit()
+    return {"code": 0, "message": f"知识图谱已更新：{len(raw_nodes)} 节点, {len(raw_edges)} 边"}
+
+
 @router.post("/{course_id}/generate-knowledge-graph")
 async def generate_knowledge_graph(
     course_id: str,

@@ -317,6 +317,7 @@ function KnowledgeGraphRouteWrapper({
       onGenerate={handleGenerate}
       generating={generating}
       onNodeClick={handleNodeClick}
+      onDataChange={loadGraph}
       onBack={onBack}
     />
   );
