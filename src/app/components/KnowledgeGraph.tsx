@@ -5,14 +5,21 @@ import * as d3 from 'd3';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { ZoomIn, ZoomOut, RotateCcw, Sparkles, ChevronRight } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, Sparkles } from 'lucide-react';
 import type { KnowledgeNode } from '../lib/types';
 
 interface KnowledgeGraphProps {
   nodes: KnowledgeNode[];
-  edges?: { source: string; target: string }[];
+  edges?: { source: string; target: string; relation?: string }[];
   onNodeClick?: (nodeId: string) => void;
 }
+
+const RELATION_STYLE: Record<string, { color: string; dash: string; label: string }> = {
+  '先修于': { color: '#ef4444', dash: '',       label: '先修' },
+  '包含':   { color: '#3b82f6', dash: '',       label: '包含' },
+  '用于':   { color: '#22c55e', dash: '',       label: '用于' },
+  '相关':   { color: '#f59e0b', dash: '6,3',    label: '相关' },
+};
 
 const TYPE_STYLE: Record<string, string> = {
   concept:     '#60a5fa',
@@ -39,6 +46,7 @@ interface LayerNode {
 interface LayerEdge {
   source: string; target: string;
   sourceLayer: number; targetLayer: number;
+  relation?: string;
 }
 
 // —— Sugiyama 分层算法 ——
@@ -137,6 +145,7 @@ function computeLayout(
     target: e.target,
     sourceLayer: layer.get(e.source) || 0,
     targetLayer: layer.get(e.target) || 0,
+    relation: (e as any).relation,
   }));
 
   return { layoutNodes, layoutEdges, maxLayer };
@@ -192,42 +201,74 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
     const filter = defs.append('filter').attr('id', 'shadow').attr('x', '-20%').attr('y', '-20%').attr('width', '140%').attr('height', '140%');
     filter.append('feDropShadow').attr('dx', 0).attr('dy', 2).attr('stdDeviation', 3).attr('flood-color', '#00000015');
 
-    // 箭头
-    defs.append('marker')
-      .attr('id', 'arrow').attr('viewBox', '0 -5 10 10').attr('refX', 9).attr('refY', 0)
-      .attr('markerWidth', 7).attr('markerHeight', 7).attr('orient', 'auto')
-      .append('path').attr('d', 'M0,-4L10,0L0,4').attr('fill', '#3b82f6').attr('fill-opacity', 0.6);
+    // 为每种关系创建不同颜色的箭头
+    Object.entries(RELATION_STYLE).forEach(([rel, st]) => {
+      defs.append('marker')
+        .attr('id', `arrow-${rel}`)
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 9).attr('refY', 0)
+        .attr('markerWidth', 7).attr('markerHeight', 7)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-4L10,0L0,4')
+        .attr('fill', st.color)
+        .attr('fill-opacity', 0.8);
+      // 图例用
+      defs.append('marker')
+        .attr('id', `arrow-${rel}-lg`)
+        .attr('viewBox', '0 -5 10 10')
+        .attr('refX', 12).attr('refY', 0)
+        .attr('markerWidth', 10).attr('markerHeight', 10)
+        .attr('orient', 'auto')
+        .append('path')
+        .attr('d', 'M0,-5L14,0L0,5')
+        .attr('fill', st.color)
+        .attr('fill-opacity', 0.8);
+    });
 
-    // —— 连接线：从源节点底部画到目标节点顶部，使用阶梯折线 ——
+    // —— 连接线 ——
     const edgeGroup = g.append('g').attr('class', 'edges');
 
     layoutEdges.forEach(edge => {
       const s = nodeMap.get(edge.source);
       const t = nodeMap.get(edge.target);
       if (!s || !t) return;
-      if (edge.targetLayer === edge.sourceLayer) return; // 跳过同层边
+      if (edge.targetLayer === edge.sourceLayer) return;
+
+      const rel = edge.relation || '先修于';
+      const rs = RELATION_STYLE[rel] || RELATION_STYLE['先修于'];
+      const isRelated = selectedNode &&
+        (edge.source === selectedNode.id || edge.target === selectedNode.id);
 
       const x1 = s.x, y1 = s.y + NODE_H / 2;
       const x2 = t.x, y2 = t.y - NODE_H / 2;
       const midY = (y1 + y2) / 2;
 
-      // 阶梯路径：竖 → 横 → 竖
       const path = d3.path();
       path.moveTo(x1, y1);
       path.lineTo(x1, midY);
       path.lineTo(x2, midY);
       path.lineTo(x2, y2);
 
-      const isRelated = selectedNode &&
-        (edge.source === selectedNode.id || edge.target === selectedNode.id);
-
       edgeGroup.append('path')
         .attr('d', path.toString())
         .attr('fill', 'none')
-        .attr('stroke', isRelated ? '#3b82f6' : '#93c5fd')
-        .attr('stroke-width', isRelated ? 2.5 : 1.5)
-        .attr('stroke-opacity', isRelated ? 1 : 0.5)
-        .attr('marker-end', 'url(#arrow)');
+        .attr('stroke', isRelated ? rs.color : rs.color + '40')
+        .attr('stroke-width', isRelated ? 2.8 : 1.5)
+        .attr('stroke-dasharray', rs.dash)
+        .attr('stroke-opacity', isRelated ? 1 : 0.45)
+        .attr('marker-end', `url(#arrow-${rel})`);
+
+      // 标签
+      edgeGroup.append('text')
+        .attr('x', (x1 + x2) / 2)
+        .attr('y', midY - 4)
+        .attr('text-anchor', 'middle')
+        .attr('font-size', '10px')
+        .attr('font-family', '"PingFang SC","Microsoft YaHei",sans-serif')
+        .attr('fill', isRelated ? rs.color : rs.color + '60')
+        .attr('pointer-events', 'none')
+        .text(rs.label);
     });
 
     // —— 节点卡片 ——
@@ -366,17 +407,22 @@ export function KnowledgeGraph({ nodes, edges, onNodeClick }: KnowledgeGraphProp
         </CardHeader>
         <CardContent className="p-0">
           {/* 图例 */}
-          <div className="flex flex-wrap items-center gap-3 px-5 pb-2 pt-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 pt-1 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground/60">节点：</span>
             {Object.entries(TYPE_LABEL).map(([type, label]) => (
               <div key={type} className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-sm" style={{ backgroundColor: TYPE_STYLE[type] }} />
                 {label}
               </div>
             ))}
-            <span className="text-border">|</span>
-            <span>← 基础（先修）</span>
-            <ChevronRight className="h-3 w-3" />
-            <span>进阶（后继）→</span>
+            <span className="text-border mx-1">|</span>
+            <span className="font-medium text-foreground/60">关系：</span>
+            {Object.entries(RELATION_STYLE).map(([rel, st]) => (
+              <div key={rel} className="flex items-center gap-1">
+                <div className="w-4 h-0.5 rounded-full" style={{ backgroundColor: st.color }} />
+                <span>{st.label}</span>
+              </div>
+            ))}
           </div>
 
           <div ref={containerRef} className="relative bg-gradient-to-b from-slate-50 to-white">
