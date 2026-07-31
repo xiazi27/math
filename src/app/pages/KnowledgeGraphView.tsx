@@ -69,27 +69,25 @@ function NodePicker({
           <ChevronsUpDown className="ml-1 h-3 w-3 flex-shrink-0 opacity-40" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[280px] p-0 overflow-hidden" align="start" sideOffset={4} onOpenAutoFocus={e => e.preventDefault()}>
+      <PopoverContent className="w-[280px] p-0" align="start" sideOffset={4} onOpenAutoFocus={e => e.preventDefault()}>
         <div className="flex items-center border-b px-2">
           <Search className="mr-1 h-3.5 w-3.5 flex-shrink-0 opacity-40" />
           <input className="flex h-8 w-full bg-transparent text-xs outline-none"
             placeholder="搜索知识点..." value={search}
-            onChange={e => setSearch(e.target.value)} />
+            onChange={e => setSearch(e.target.value)} autoFocus />
         </div>
-        <div className="overflow-y-auto" style={{ maxHeight: '240px' }}>
+        <div style={{ maxHeight: '220px', overflowY: 'scroll', overscrollBehavior: 'contain' }}>
           {filtered.length === 0 ? (
             <p className="py-4 text-xs text-center text-muted-foreground">无匹配节点</p>
           ) : (
-            <div className="py-1">
-              {filtered.map(n => (
-                <button key={n.id}
-                  className="w-full flex items-center gap-2 px-2 py-1.5 text-xs hover:bg-accent transition-colors"
-                  onClick={() => { onChange(n.id); setOpen(false); }}>
-                  <span className="font-mono text-muted-foreground flex-shrink-0 w-[36px]">{n.id}</span>
-                  <span className="truncate">{n.name}</span>
-                </button>
-              ))}
-            </div>
+            filtered.map(n => (
+              <button key={n.id}
+                className="w-full flex items-center gap-2 px-2 py-1.5 text-xs hover:bg-accent transition-colors text-left"
+                onClick={() => { onChange(n.id); setOpen(false); }}>
+                <span className="font-mono text-muted-foreground flex-shrink-0">{n.id}</span>
+                <span className="truncate">{n.name}</span>
+              </button>
+            ))
           )}
         </div>
       </PopoverContent>
